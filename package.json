@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "build:html": "node scripts/build-html.mjs"
+    "build:html": "node scripts/build-html.mjs",
+    "import:artifact": "node scripts/import-artifact.mjs"
   },
   "dependencies": {
     "@neondatabase/serverless": "^0.10.4",

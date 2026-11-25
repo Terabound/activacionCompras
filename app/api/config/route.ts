@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic';
 export function GET() {
   const e = process.env;
   return json({
+    server: true,
     mail: !!e.RESEND_API_KEY,
     inbound: !!e.RESEND_API_KEY && !!e.MAIL_REPLY_TO,
     ia: !!e.ANTHROPIC_API_KEY,

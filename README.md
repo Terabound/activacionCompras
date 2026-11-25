@@ -37,6 +37,14 @@ npm install
 npm run dev                  # http://localhost:3000
 ```
 
+## Pasar una versión nueva del artefacto
+
+El artefacto de claude.ai y esta aplicación usan el mismo código: la interfaz detecta sola si corre en claude.ai (usa los conectores) o en este servidor (usa las rutas `/api`).
+
+1. Guardá el `index.html` del artefacto (o pedile a Claude que lo lea).
+2. `npm run import:artifact -- ruta/al/index.html`
+3. `npm run build` para verificar, commit y push. Vercel publica solo.
+
 ## Estructura
 
 - `app/route.ts`: sirve la aplicación (HTML en `lib/appHtml.ts`, generado desde `templates/app.html` con `npm run build:html`).

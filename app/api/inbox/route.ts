@@ -13,6 +13,9 @@ function htmlToText(h: string) {
 const fromTxt = (f: unknown) => typeof f === 'string' ? f : f && typeof f === 'object' ? String((f as { email?: string }).email || '') : '';
 
 export async function GET() {
+  try { return await handle(); } catch (e) { return fail(`No se pudo conectar con Resend: ${(e as Error).message}`, 502, 'network'); }
+}
+async function handle() {
   const key = process.env.RESEND_API_KEY;
   if (!key) return fail('Falta RESEND_API_KEY en el servidor', 500, 'config');
   const H = { authorization: `Bearer ${key}` };

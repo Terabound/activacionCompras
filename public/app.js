@@ -279,12 +279,12 @@ function seedExtras(){
   if(L4)consultarSolicitante([L4],{ts:hAgo(29.3)});
   if(L1&&L1.consulta){const c=getC(L1.consulta.com);const ci=comm({ts:hAgo(26),quien:'solicitante',dir:'in',con:'usuario',prov:L1.prov,contacto:c.contacto,canal:'Mail',asunto:'Re: '+c.asunto,txt:'Acepto. Con 7 días más llegamos igual al pulling del pozo; avisen si se mueve de nuevo.',lineas:[L1],res:{[L1.id]:'Aprueba'},noAudit:true});
     const a=audit({ts:hAgo(25.98),ag:'interprete',accion:'Interpretó respuesta del solicitante '+L1.solic.n+': Aprueba',lineas:[L1.id],certeza:97,resultado:'Aplicada automáticamente',razon:'«Acepto» explícito al inicio del mail.',motor:'Claude',com:ci.id,entrada:ci.txt});
-    INBOX.push({id:'IN-'+String(seqI++).padStart(5,'0'),ts:hAgo(26),recv:hAgo(25.99),extId:null,from:L1.solic.mail,subject:ci.asunto,text:ci.txt,ref:c.id,com:ci.id,con:'usuario',prov:L1.prov,lineas:[L1.id],origen:'Mail',motor:'Claude',ms:1840,resumen:'El solicitante acepta la nueva fecha.',res:[{id:L1.id,accion:'aprueba',label:'Aprueba',certeza:97,razon:a.razon,dec:'auto',raw:{id:L1.id,accion:'aprueba',certeza:97}}]});
+    INBOX.push({id:'IN-'+String(seqI++).padStart(5,'0'),ts:hAgo(26),recv:hAgo(25.99),extId:null,from:L1.solic.mail,subject:ci.asunto,text:ci.txt,ref:c.id,com:ci.id,con:'usuario',prov:L1.prov,lineas:[L1.id],origen:'Gmail',motor:'Claude',ms:1840,resumen:'El solicitante acepta la nueva fecha.',res:[{id:L1.id,accion:'aprueba',label:'Aprueba',certeza:97,razon:a.razon,dec:'auto',raw:{id:L1.id,accion:'aprueba',certeza:97}}]});
     ci.inb=INBOX[INBOX.length-1].id;applyDecision('sol',L1,{accion:'aprueba',comentario:'Con 7 días más llegamos igual al pulling del pozo.',ts:hAgo(25.97)},ci.id);L1.consulta.resp=hAgo(26)}
   const R=getL('4500012915-10'),base=R&&COMMS.filter(c=>c.dir==='out'&&c.con==='proveedor'&&c.lineas.includes(R.id)).sort((a,b)=>a.ts-b.ts)[0];
   if(base){const txt='Hola, del cable estamos esperando que nos confirme fábrica. En principio saldría la semana que viene, pero no te lo puedo asegurar todavía. Cualquier cosa te aviso.';
-    const ci=comm({ts:hAgo(2.2),quien:'proveedor',dir:'in',con:'proveedor',prov:R.prov,contacto:base.contacto,canal:'Mail',asunto:'Re: '+base.asunto,txt,lineas:base.lineas.map(getL),res:{[R.id]:'Cambia fecha al '+fd(dOff(R.off+4))},noAudit:true,mailIn:{from:base.contacto.mail,origen:'Mail'}});
-    const inb={id:'IN-'+String(seqI++).padStart(5,'0'),ts:hAgo(2.2),recv:hAgo(2.19),extId:null,from:base.contacto.mail,subject:ci.asunto,text:txt,ref:base.id,com:ci.id,con:'proveedor',prov:R.prov,lineas:[R.id],origen:'Mail',motor:'Claude',ms:2310,resumen:'El proveedor no confirma: habla de “la semana que viene” sin compromiso.',res:[]};
+    const ci=comm({ts:hAgo(2.2),quien:'proveedor',dir:'in',con:'proveedor',prov:R.prov,contacto:base.contacto,canal:'Mail',asunto:'Re: '+base.asunto,txt,lineas:base.lineas.map(getL),res:{[R.id]:'Cambia fecha al '+fd(dOff(R.off+4))},noAudit:true,mailIn:{from:base.contacto.mail,origen:'Gmail'}});
+    const inb={id:'IN-'+String(seqI++).padStart(5,'0'),ts:hAgo(2.2),recv:hAgo(2.19),extId:null,from:base.contacto.mail,subject:ci.asunto,text:txt,ref:base.id,com:ci.id,con:'proveedor',prov:R.prov,lineas:[R.id],origen:'Gmail',motor:'Claude',ms:2310,resumen:'El proveedor no confirma: habla de “la semana que viene” sin compromiso.',res:[]};
     const raw={id:R.id,accion:'cambia_fecha',fecha:iso(dOff(R.off+4)),certeza:61,razon:'Menciona “la semana que viene” sin fecha concreta y aclara que no puede asegurarlo.'};
     const a=audit({ts:hAgo(2.18),ag:'interprete',accion:`Interpretó respuesta de ${P(R.prov).nom}: Cambia fecha al ${fd(dOff(R.off+4))}`,lineas:[R.id],certeza:61,resultado:'Enviada a revisión',razon:raw.razon,motor:'Claude',com:ci.id,entrada:txt,pend:{inb:inb.id,line:R.id}});
     inb.res.push({id:R.id,accion:raw.accion,label:'Cambia fecha al '+fd(dOff(R.off+4)),certeza:61,razon:raw.razon,dec:'pend',raw,audit:a.id});ci.inb=inb.id;INBOX.push(inb);
@@ -892,9 +892,12 @@ function rAgentes(el){
   <div class="blk"><div class="blk-h"><h3>Integraciones</h3><span class="s">Correo saliente, bandeja de entrada e interpretación</span></div>${intPanel()}
    <form class="fm2" id="mcfg" style="margin-top:12px">
     <label>Remitente<input id="mFrom" value="${esc(MCFG.from)}" placeholder="Activación de Compras <activacion@terabound.com>"></label>
-    <label>Responder a (casilla que recibe Resend)<input id="mReply" type="email" value="${esc(MCFG.replyTo)}" placeholder="activacion@respuestas.terabound.com"></label>
+    <label>Responder a (bandeja que se lee)<input id="mReply" type="email" value="${esc(MCFG.replyTo)}" placeholder="tu casilla de Gmail"></label>
+    <label>Conector de envío<input id="mSrv" value="${esc(MCFG.send.server)}"></label>
+    <label>Herramienta de envío<input id="mTool" value="${esc(MCFG.send.tool)}" placeholder="send-email"></label>
     <label>Revisión automática<select id="mAuto"><option value="1"${MCFG.auto?' selected':''}>Sí</option><option value="0"${MCFG.auto?'':' selected'}>No</option></select></label>
     <label>Cada (minutos)<input id="mPoll" type="number" min="1" value="${MCFG.poll}"></label>
+    <label>Búsqueda en la bandeja<input id="mQuery" value="${esc(MCFG.query)}"></label>
     <div style="align-self:end"><button class="go pri" type="submit">Guardar</button></div>
    </form></div>
   <div class="blk"><div class="blk-h"><h3>Casillas de destino</h3><span class="s">A dónde sale cada mail. Por defecto todas van a ${esc(MCFG.defMail)}.</span><div class="r"><input id="defMail" type="email" value="${esc(MCFG.defMail)}" aria-label="Casilla por defecto" style="width:220px"><button class="go sm" id="allDef">Usar en todas</button></div></div>
@@ -927,8 +930,8 @@ function rAgentes(el){
     <label>Escalar al jefe de Compras<input type="number" min="1" data-td="1" value="${CFG.td[1]}"></label>
    </div></div>`;
   $('#inbNow').onclick=()=>checkInbox(true);
-  $('#mcfg').onsubmit=e=>{e.preventDefault();MCFG.from=$('#mFrom').value.trim()||MCFG.from;MCFG.replyTo=$('#mReply').value.trim();
-    MCFG.auto=$('#mAuto').value==='1';MCFG.poll=Math.max(1,+$('#mPoll').value||2);MCFG.lastErr=null;
+  $('#mcfg').onsubmit=e=>{e.preventDefault();MCFG.from=$('#mFrom').value.trim()||MCFG.from;MCFG.replyTo=$('#mReply').value.trim();MCFG.send.server=$('#mSrv').value.trim()||'Resend';MCFG.send.tool=$('#mTool').value.trim();
+    MCFG.auto=$('#mAuto').value==='1';MCFG.poll=Math.max(1,+$('#mPoll').value||2);MCFG.query=$('#mQuery').value.trim()||MCFG.query;MCFG.lastErr=null;
     audit({actor:'humano',who:perfil(),accion:'Configuración de correo actualizada',resultado:'Registrada',razon:`Remitente ${MCFG.from} · respuestas a ${MCFG.replyTo||'(remitente)'} · revisión ${MCFG.auto?'cada '+MCFG.poll+' min':'manual'}`});
     schedulePoll();save();toast('Configuración guardada');rAgentes(el)};
   $('#allDef').onclick=()=>{const m=$('#defMail').value.trim();if(!/^\S+@\S+\.\S+$/.test(m)){toast('Mail inválido');return}MCFG.defMail=m;PROV.forEach(p=>p.contactos.forEach(c=>c.mail=m));SOLIC.forEach(s=>s.mail=m);COMPR.forEach(n=>COMPR_MAIL[n]=m);LOGI.mail=m;JEFE.mail=m;
@@ -1133,24 +1136,71 @@ document.addEventListener('click',e=>{
 $('#scnbtn').addEventListener('click',()=>{SC.on=!SC.on;$('#side').hidden=!SC.on;$('#grid').classList.toggle('side-on',SC.on);$('#scnbtn').setAttribute('aria-pressed',SC.on);$('#scnbtn').textContent=SC.on?'Escenarios de agentes ◂':'Escenarios de agentes ▸';if(SC.on)rSide()});
 
 /* ---------- integraciones: correo saliente, bandeja de entrada, Claude ---------- */
-const MCFG={from:'',replyTo:'',defMail:'admin@terabound.com',send:{server:'Resend',tool:'API'},inb:{server:'Resend (recepción)',search:'',get:''},auto:true,poll:1,query:'',lastCheck:null,lastErr:null};
-const INT={ready:false,mcp:null,sample:false,st:{send:'verificando',inb:'verificando',ia:'verificando'},busy:false,timer:null,cfg:{}};
-const SEEN=new Set();
-const errTxt=e=>(e&&e.message)?String(e.message).slice(0,240):'Error de comunicación con el servidor.';
-const stPill=s=>{const ok=/^(lista|conectad|activa|Claude)/i.test(s),bad=/(sin |no conectado|reconectar|error|no autorizado)/i.test(s);return `<span class="pill ${ok?'p-ok':bad?'p-er':'p-mu'}">${esc(s)}</span>`};
-async function api(path,o){
-  o=o||{};const r=await fetch(path,{method:o.method||'GET',headers:o.body!==undefined?{'content-type':'application/json'}:{},body:o.body!==undefined?(typeof o.body==='string'?o.body:JSON.stringify(o.body)):undefined,cache:'no-store'});
-  if(r.status===401){location.href='/login';throw {code:'auth',message:'Sesión vencida'}}
-  const j=await r.json().catch(()=>({}));if(!r.ok)throw {code:j.code||('http_'+r.status),message:j.error||r.statusText};return j;
+const MCFG={from:'Activación de Compras <activacion@terabound.com>',replyTo:'',defMail:'admin@terabound.com',
+  send:{server:'Resend',tool:''},inb:{server:'Gmail',search:'',get:''},auto:true,poll:2,query:'subject:COM newer_than:3d',lastCheck:null,lastErr:null};
+const INT={cfg:{},ready:false,mcp:null,sample:null,servers:[],schemas:{},st:{send:'verificando',inb:'verificando',ia:'verificando'},busy:false,timer:null};
+const SEEN=new Set(),THC={};
+const CAND={send:['send-email','send_email','sendEmail'],search:['search_threads','search_messages','list_messages','list_threads','search_gmail_messages','search_emails'],get:['get_message','get_thread','read_message','read_thread','read_gmail_message','read_gmail_thread']};
+const BADT=new Set();
+const notFound=e=>e&&(['not_in_manifest','bad_request'].includes(e.code)||(e.code==='tool_error'&&/(unknown|not found|no such|invalid) tool|tool .*not (found|exist)/i.test(String(e.message||''))));
+async function callAny(server,kind,cur,input,opts){
+  const list=[cur,...CAND[kind]].filter((x,i,a)=>x&&a.indexOf(x)===i&&!BADT.has(server+'|'+x));
+  let last=null;
+  for(const tool of list){
+    try{const inp=typeof input==='function'?await input(tool):input;const r=await INT.mcp.callTool(server,tool,inp,opts);return {r,tool}}
+    catch(e){last=e;if(notFound(e)){BADT.add(server+'|'+tool);continue}throw e}
+  }
+  throw last||{code:'server_not_connected',message:'Sin herramienta disponible'};
 }
-async function intInit(){
-  try{const c=await api('/api/config');INT.cfg=c;INT.mcp=true;
-    if(!MCFG.from)MCFG.from=c.from||'';if(!MCFG.replyTo)MCFG.replyTo=c.replyTo||'';
-    INT.st.send=c.mail?'lista':'sin RESEND_API_KEY';INT.st.inb=c.inbound?'lista':'sin recepción configurada';INT.sample=!!c.ia;INT.st.ia=c.ia?'Claude':'reglas locales';
-  }catch(e){INT.st={send:'error',inb:'error',ia:'reglas locales'}}
+const ERRTXT={needs_reauth:'Hay que reconectar el conector en claude.ai (Configuración › Conectores).',server_not_connected:'El conector no está conectado en tu cuenta de claude.ai.',
+  not_in_manifest:'La página no tiene permiso para usar esta herramienta del conector.',approval_required:'Falta tu aprobación para usar el conector. Volvé a intentar y aceptá el permiso.',
+  blocked_by_policy:'La política de la organización bloquea esta herramienta.',server_unavailable:'El servicio no respondió. Probá de nuevo en un momento.',
+  selection_required:'Tenés más de un conector con ese nombre: elegí cuál usar en claude.ai.',tool_error:'El servicio rechazó el pedido.',not_granted:'Esta vista no tiene acceso a los conectores.'};
+const errTxt=e=>{const c=e&&e.code;return (ERRTXT[c]||'Error al usar el conector.')+(c==='tool_error'&&e.message?' '+String(e.message).slice(0,160):'')};
+const stPill=s=>{const ok=/^(lista|conectad|activa|Claude)/i.test(s),bad=/(no conectado|reconectar|error|no autorizado)/i.test(s);return `<span class="pill ${ok?'p-ok':bad?'p-er':'p-mu'}">${esc(s)}</span>`};
+
+async function intInitA(){
+  const W=window.claude;
+  if(!(W&&typeof W.use==='function')){INT.st={send:'no disponible',inb:'no disponible',ia:'reglas locales'};INT.ready=true;rerender();return}
+  const [m,s]=await Promise.all([W.use('mcp').catch(()=>null),W.use('sample').catch(()=>null)]);
+  INT.mcp=m;INT.sample=s;INT.st.ia=s?'Claude':'reglas locales';
+  if(m){
+    try{const r=await m.listTools();INT.servers=r.servers||[]}catch(e){INT.servers=[]}
+    const sv=n=>INT.servers.find(x=>x.server===n);
+    const rs=sv(MCFG.send.server),gm=sv(MCFG.inb.server);
+    if(rs&&rs.tools&&rs.tools.length){
+      MCFG.send.tool='send-email';if(!rs.tools.some(t=>t.name===MCFG.send.tool))MCFG.send.tool=CAND.send.find(n=>rs.tools.some(t=>t.name===n))||(rs.tools.find(t=>/send/i.test(t.name))||{}).name||'';
+      INT.st.send=rs.authStatus==='needs_reauth'?'reconectar':MCFG.send.tool?'lista':'sin herramienta de envío';
+    }else INT.st.send='no conectado';
+    if(gm&&gm.tools&&gm.tools.length){
+      const nm=gm.tools.map(t=>t.name);
+      MCFG.inb.search='search_threads';MCFG.inb.get='get_thread';
+      if(!nm.includes(MCFG.inb.search))MCFG.inb.search=CAND.search.find(n=>nm.includes(n))||nm.find(n=>/search.*(message|mail|thread)|(message|thread).*search|^search$/i.test(n))||nm.find(n=>/list.*(message|thread)/i.test(n))||'';
+      if(!nm.includes(MCFG.inb.get))MCFG.inb.get=CAND.get.find(n=>nm.includes(n))||nm.find(n=>/^(get|read)_?message$/i.test(n))||nm.find(n=>/(get|read).*message/i.test(n))||nm.find(n=>/(get|read).*thread/i.test(n))||'';
+      INT.st.inb=gm.authStatus==='needs_reauth'?'reconectar':MCFG.inb.search?'lista':'sin herramienta de búsqueda';
+    }else INT.st.inb='no conectado';
+  }else{INT.st.send='no disponible';INT.st.inb='no disponible'}
   INT.ready=true;save();rerender();schedulePoll();
 }
-function schedulePoll(){clearInterval(INT.timer);INT.timer=null;if(MCFG.auto&&INT.cfg.inbound)INT.timer=setInterval(()=>checkInbox(false),Math.max(1,MCFG.poll)*60e3)}
+function schedulePollA(){clearInterval(INT.timer);INT.timer=null;if(MCFG.auto&&INT.mcp&&MCFG.inb.search)INT.timer=setInterval(()=>checkInbox(false),Math.max(1,MCFG.poll)*60e3)}
+
+async function schemaOf(server,tool){
+  const k=server+'|'+tool;if(k in INT.schemas)return INT.schemas[k];
+  let sc=null;try{const d=await INT.mcp.describeTool(server,tool);sc=d&&d.inputSchema}catch(e){sc=null}
+  INT.schemas[k]=sc;return sc;
+}
+async function argMap(server,tool,vals,aliases){
+  const sc=await schemaOf(server,tool);
+  const clean=Object.fromEntries(Object.entries(vals).filter(([,v])=>v!=null&&v!==''));
+  if(!sc||!sc.properties)return clean;
+  const Pp=sc.properties,out={};
+  for(const [k,v] of Object.entries(clean)){
+    const key=(aliases[k]||[k]).find(a=>a in Pp);if(!key)continue;
+    const ty=Pp[key]&&Pp[key].type;
+    out[key]=ty==='array'&&!Array.isArray(v)?[v]:ty==='string'&&Array.isArray(v)?v.join(','):v;
+  }
+  return out;
+}
 
 /* envío real */
 function mailBody(c){
@@ -1158,17 +1208,23 @@ function mailBody(c){
   return {text:`PARA: ${rol} — ${nom}\n\n${c.txt}\n\n—\nActivación de Compras · Terabound\nReferencia ${c.id}. Respondé este mail indicando la posición: la respuesta se registra en la plataforma.`,
     html:`<div style="font-family:Arial,sans-serif;font-size:14px;color:#021B33;line-height:1.5"><div style="margin:0 0 14px"><span style="display:inline-block;background:${({PROVEEDOR:'#47601F',COMPRADOR:'#003A5F',SOLICITANTE:'#8A5A00','JEFE DE COMPRAS':'#B42318','LOGÍSTICA':'#026A91'})[rol]||'#5A6C7E'};color:#fff;font-weight:700;font-size:12px;letter-spacing:.06em;padding:4px 10px;border-radius:4px">PARA: ${esc(rol)}</span> <span style="color:#5A6C7E;font-size:13px">${esc(nom)}</span></div>${esc(c.txt).replace(/\n/g,'<br>')}<hr style="border:0;border-top:1px solid #D2DDE5;margin:18px 0 10px"><div style="font-size:12px;color:#5A6C7E">Activación de Compras · Terabound<br>Referencia <b>${c.id}</b>. Respondé este mail indicando la posición: la respuesta se registra en la plataforma.</div></div>`};
 }
-async function sendMail(c,manual){
+async function sendMailA(c,manual){
   if(!c.mail)return;
   if(!INT.ready){setTimeout(()=>sendMail(c,manual),800);return}
-  if(!INT.cfg.mail){c.mail.estado='pendiente';c.mail.err='El servidor no tiene configurado el envío (RESEND_API_KEY).';c.entrega='Pendiente de envío';save();rerender();if(manual)toast(c.mail.err);return}
+  if(!INT.mcp||!MCFG.send.tool){c.mail.estado='pendiente';c.mail.err=INT.mcp?'No hay herramienta de envío en el conector de correo.':'El conector de correo no está disponible en esta vista.';c.entrega='Pendiente de envío';save();rerender();if(manual)toast(c.mail.err);return}
   c.mail.estado='enviando';c.entrega='Enviando';rerender();
   const b=mailBody(c);
   try{
-    const r=await api('/api/mail/send',{method:'POST',body:{to:String(c.mail.to).split(/[,;]/).map(s=>s.trim()).filter(Boolean),from:MCFG.from||undefined,replyTo:MCFG.replyTo||undefined,
-      subject:`[${c.id}] ${ROL[c.con]||''} · ${c.asunto||'Activación de compras'}`,text:b.text,html:b.html,idempotencyKey:c.id+'-'+(+new Date(c.ts))+'-'+(c.mail.try=(c.mail.try||0)+1)}});
-    c.mail.estado='enviado';c.mail.extId=r.id||'';c.mail.at=new Date();c.mail.err=null;c.entrega='Enviado';
-    audit({actor:'sistema',accion:`Mail enviado a ${c.mail.to} · ${c.id}`,lineas:c.lineas,resultado:'Entregado al servicio de correo',razon:r.id?'ID de envío '+r.id:'',com:c.id});
+    const to=String(c.mail.to).split(/[,;]/).map(s=>s.trim()).filter(Boolean);
+    const input={to,from:MCFG.from,subject:`[${c.id}] ${ROL[c.con]||''} · ${c.asunto||'Activación de compras'}`,text:b.text,html:b.html,context:'Purchasing expediting app notifying a '+({proveedor:'supplier',usuario:'requester',comprador:'buyer',logistica:'logistics operator'}[c.con]||'contact'),
+      idempotencyKey:c.id+'-'+(+c.ts)+'-'+(c.mail.try=(c.mail.try||0)+1)};
+    if(MCFG.replyTo)input.replyTo=MCFG.replyTo.split(/[,;]/).map(s=>s.trim()).filter(Boolean);
+    const r=await INT.mcp.callTool(MCFG.send.server,MCFG.send.tool||'send-email',input);
+    const p=r&&r.payload;let id='';
+    if(p&&typeof p==='object')id=p.id||(p.data&&p.data.id)||'';
+    if(!id){const s=typeof p==='string'?p:JSON.stringify(p||'');const m=s.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);id=m?m[0]:''}
+    c.mail.estado='enviado';c.mail.extId=id;c.mail.at=new Date();c.mail.err=null;c.entrega='Enviado';
+    audit({actor:'sistema',ag:null,accion:`Mail enviado a ${c.mail.to} · ${c.id}`,lineas:c.lineas,resultado:'Entregado al servicio de correo',razon:id?'ID de envío '+id:'',com:c.id});
     if(manual)toast(`${c.id}: mail enviado a ${c.mail.to}`);
   }catch(e){
     c.mail.estado='error';c.mail.err=errTxt(e);c.mail.code=e&&e.code;c.entrega='Error de envío';
@@ -1178,34 +1234,57 @@ async function sendMail(c,manual){
   save();rerender();
 }
 
-/* lectura de respuestas recibidas */
+/* lectura de bandeja */
+function findArr(o,d){d=d||0;if(!o||d>4)return null;if(Array.isArray(o))return o.length&&typeof o[0]==='object'?o:null;
+  if(typeof o==='object'){for(const k of ['messages','threads','results','items','data','emails']){if(Array.isArray(o[k]))return o[k]}for(const v of Object.values(o)){const r=findArr(v,d+1);if(r)return r}}return null}
+function flat(o,out,pre,d){out=out||[];d=d||0;if(o==null||d>7)return out;if(typeof o==='string'){out.push([pre||'',o]);return out}
+  if(Array.isArray(o)){o.forEach(v=>flat(v,out,pre,d+1));return out}
+  if(typeof o==='object'){if(o.name&&o.value&&typeof o.value==='string'){out.push([String(o.name).toLowerCase(),o.value]);return out}for(const [k,v] of Object.entries(o))flat(v,out,k.toLowerCase(),d+1)}return out}
+function b64(s){try{const t=s.replace(/-/g,'+').replace(/_/g,'/');const bin=atob(t);return decodeURIComponent(escape(bin))}catch(e){return null}}
+function parseMsg(o){
+  const f=flat(o);const pick=re=>{const x=f.find(([k])=>re.test(k));return x?x[1]:''};
+  const subject=pick(/^subject$/),from=pick(/^from$|sender/),date=pick(/^date$|internaldate|received|timestamp/);
+  let body='';
+  const cands=f.filter(([k,v])=>/body|text|plain|content|snippet|data/.test(k)&&v.length>3).map(([k,v])=>{if(k==='data'&&/^[A-Za-z0-9_-]+={0,2}$/.test(v)){const d=b64(v);return d||''}return v}).filter(v=>!/^<!doctype|^<html/i.test(v.trim()));
+  body=cands.sort((a,b)=>b.length-a.length)[0]||'';
+  if(/<[a-z][\s\S]*>/i.test(body)){const dv=document.createElement('div');dv.innerHTML=body.replace(/<br\s*\/?>/gi,'\n');body=dv.textContent||''}
+  let ts=date?new Date(/^\d+$/.test(date)?+date:date):null;if(!ts||isNaN(ts))ts=new Date();
+  return {subject,from,ts,body:cleanReply(body)};
+}
 function cleanReply(t){
   t=String(t).replace(/\r/g,'').replace(/\n\s*(El|On)\s[^\n]*(\n[^\n]*)?(escribi[óo]|wrote)\s*:[\s\S]*$/i,'');
   const L=t.split('\n');const out=[];
   for(const l of L){if(/^\s*>/.test(l))break;if(/^(On|El)\s.+(wrote|escribió):?\s*$/i.test(l.trim()))break;if(/^-{2,}\s*(Original|Mensaje original)/i.test(l))break;if(/^(De|From):\s/i.test(l.trim())&&out.length)break;if(/^—\s*$/.test(l.trim()))break;out.push(l)}
   return out.join('\n').trim();
 }
-async function checkInbox(manual){
+async function checkInboxA(manual){
   if(INT.busy)return;
-  if(!INT.cfg.inbound){if(manual)toast('El servidor no tiene configurada la recepción de mails.');return}
+  if(!INT.mcp||!MCFG.inb.search){if(manual)toast('Para leer respuestas conectá Gmail en claude.ai y volvé a abrir la página.');return}
   INT.busy=true;rerender();let nuevas=0;
   try{
-    const r=await api('/api/inbox');
-    const ems=(r.emails||[]).slice().sort((a,b)=>new Date(a.date)-new Date(b.date));
-    for(const mm of ems){
-      const id=mm.id;if(!id||SEEN.has(id))continue;SEEN.add(id);
-      const subject=String(mm.subject||''),from=String(mm.from||'');
-      let ts=new Date(mm.date||Date.now());if(isNaN(ts))ts=new Date();
-      const body=cleanReply(String(mm.text||''));
-      const ref=(subject.match(/COM-\d{5}/)||body.match(/COM-\d{5}/)||[])[0];const c=ref&&getC(ref);
-      if(!c||c.dir!=='out'||!body)continue;
-      if(ts<new Date(c.ts))continue;
-      if(INBOX.some(x=>x.extId===id))continue;
-      await processIncoming({text:body,from,subject,ts,extId:id,origen:'Mail'},c);nuevas++;
+    const r=await INT.mcp.callTool(MCFG.inb.server,MCFG.inb.search||'search_threads',{query:MCFG.query,pageSize:25,view:'THREAD_VIEW_SUMMARY'},{cache:false});
+    const ths=(r.payload&&Array.isArray(r.payload.threads))?r.payload.threads:(findArr(r.payload)||[]);
+    for(const th of ths){
+      const tid=th.id||th.threadId;if(!tid)continue;
+
+      let msgs=[];
+      try{const g=await INT.mcp.callTool(MCFG.inb.server,MCFG.inb.get||'get_thread',{threadId:tid,messageFormat:'PLAIN_TEXT'},{cache:false});msgs=(g.payload&&g.payload.messages)||findArr(g.payload)||[]}catch(e){if(e&&e.code!=='tool_error')throw e;continue}
+      for(const mm of msgs){
+        const id=mm.id;if(!id||SEEN.has(id))continue;SEEN.add(id);
+        const subject=String(mm.subject||''),from=String(mm.sender||mm.from||'');
+        let ts=new Date(mm.date||mm.internalDate||Date.now());if(isNaN(ts))ts=new Date();
+        const body=cleanReply(String(mm.plaintextBody||mm.snippet||''));
+        const ref=(subject.match(/COM-\d{5}/)||body.match(/COM-\d{5}/)||[])[0];const c=ref&&getC(ref);
+        if(!c||c.dir!=='out'||!body)continue;
+        if(/activacion@terabound\.com/i.test(from))continue;
+        if(ts<c.ts)continue;
+        if(INBOX.some(x=>x.extId===id))continue;
+        await processIncoming({text:body,from,subject,ts,extId:id,origen:'Gmail'},c);nuevas++;
+      }
     }
     MCFG.lastCheck=new Date();MCFG.lastErr=null;
-    if(manual||nuevas)toast(nuevas?`${nuevas} respuesta(s) nueva(s) procesada(s)`:'Sin respuestas nuevas');
-  }catch(e){MCFG.lastErr=errTxt(e);if(manual)toast('No se pudieron leer las respuestas. '+MCFG.lastErr)}
+    if(manual||nuevas)toast(nuevas?`${nuevas} respuesta(s) nueva(s) procesada(s)`:'Sin respuestas nuevas en la bandeja');
+  }catch(e){MCFG.lastErr=errTxt(e);if(manual)toast('No se pudo leer la bandeja. '+MCFG.lastErr)}
   INT.busy=false;save();rerender();
 }
 
@@ -1276,16 +1355,16 @@ function heur(kind,text,Ls){
   });
   return {resumen:'Interpretación por reglas locales.',lineas:out,motor:'Reglas'};
 }
-async function interpret(kind,text,Ls){
-  if(INT.sample){
+async function interpretA(kind,text,Ls){
+  if(INT.sample&&typeof INT.sample.json==='function'){
     try{
-      const r=await api('/api/interpret',{method:'POST',body:{prompt:interpPrompt(kind,text,Ls)}});const v=r.json;
+      const v=await INT.sample.json(interpPrompt(kind,text,Ls),{modelTier:'default'});
       if(v&&Array.isArray(v.lineas)){
         const ok=v.lineas.filter(x=>x&&Ls.some(L=>L.id===x.id)).map(x=>Object.assign({},x,{certeza:Math.max(0,Math.min(100,+x.certeza||0))}));
         Ls.forEach(L=>{if(!ok.some(x=>x.id===L.id))ok.push({id:L.id,accion:(kind==='usuario'||kind==='comprador')?'consulta':'no_menciona',certeza:50,razon:'Claude no devolvió esta línea.'})});
         INT.st.ia='Claude';return {resumen:String(v.resumen||''),lineas:ok,motor:'Claude'};
       }
-    }catch(e){INT.st.ia='reglas locales (Claude no respondió)'}
+    }catch(e){INT.st.ia=e&&e.code==='not_granted'?'no autorizado':'reglas locales (Claude no respondió)'}
   }
   return heur(kind,text,Ls);
 }
@@ -1371,15 +1450,84 @@ function resolveReview(aid,ok,acc){
   save();
 }
 
-/* persistencia */
-const SKEY='ac_state_v3';let svT=null,lastSaved='',saving=false;
-function save(){clearTimeout(svT);svT=setTimeout(saveNow,1200)}
-function saveNow(){try{
+
+/* ---------- modo de ejecución: artefacto (conectores de claude.ai) o servidor (Vercel, rutas /api) ---------- */
+let SERVER=false;
+async function detectServer(){try{const r=await fetch('/api/config',{cache:'no-store'});if(r.status===401){location.href='/login';return true}if(!r.ok)return false;const j=await r.json();return !!(j&&j.server)}catch(e){return false}}
+function intInit(){return SERVER?intInitS():intInitA()}
+function schedulePoll(){return SERVER?schedulePollS():schedulePollA()}
+function sendMail(c,m){return SERVER?sendMailS(c,m):sendMailA(c,m)}
+function checkInbox(m){return SERVER?checkInboxS(m):checkInboxA(m)}
+function interpret(k,t,Ls){return SERVER?interpretS(k,t,Ls):interpretA(k,t,Ls)}
+function saveNow(){return SERVER?saveNowS():saveNowA()}
+const errTxtS=e=>(e&&e.message)?String(e.message).slice(0,240):'Error de comunicación con el servidor.';
+let lastSaved='',saving=false;
+async function api(path,o){
+  o=o||{};const r=await fetch(path,{method:o.method||'GET',headers:o.body!==undefined?{'content-type':'application/json'}:{},body:o.body!==undefined?(typeof o.body==='string'?o.body:JSON.stringify(o.body)):undefined,cache:'no-store'});
+  if(r.status===401){location.href='/login';throw {code:'auth',message:'Sesión vencida'}}
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw {code:j.code||('http_'+r.status),message:j.error||r.statusText};return j;
+}
+
+async function intInitS(){
+  MCFG.send.server='Resend';MCFG.send.tool='API del servidor';MCFG.inb.server='Resend (recepción)';
+  try{const c=await api('/api/config');INT.cfg=c;INT.mcp=true;
+    if(!MCFG.from)MCFG.from=c.from||'';if(!MCFG.replyTo)MCFG.replyTo=c.replyTo||'';
+    INT.st.send=c.mail?'lista':'sin RESEND_API_KEY';INT.st.inb=c.inbound?'lista':'sin recepción configurada';INT.st.ia=c.ia?'Claude':'reglas locales';
+  }catch(e){INT.st={send:'error',inb:'error',ia:'reglas locales'}}
+  INT.ready=true;save();rerender();schedulePoll();
+}
+
+function schedulePollS(){clearInterval(INT.timer);INT.timer=null;if(MCFG.auto&&INT.cfg.inbound)INT.timer=setInterval(()=>checkInbox(false),Math.max(1,MCFG.poll)*60e3)}
+
+async function sendMailS(c,manual){
+  if(!c.mail)return;
+  if(!INT.ready){setTimeout(()=>sendMail(c,manual),800);return}
+  if(!INT.cfg.mail){c.mail.estado='pendiente';c.mail.err='El servidor no tiene configurado el envío (RESEND_API_KEY).';c.entrega='Pendiente de envío';save();rerender();if(manual)toast(c.mail.err);return}
+  c.mail.estado='enviando';c.entrega='Enviando';rerender();
+  const b=mailBody(c);
+  try{
+    const r=await api('/api/mail/send',{method:'POST',body:{to:String(c.mail.to).split(/[,;]/).map(s=>s.trim()).filter(Boolean),from:MCFG.from||undefined,replyTo:MCFG.replyTo||undefined,
+      subject:`[${c.id}] ${ROL[c.con]||''} · ${c.asunto||'Activación de compras'}`,text:b.text,html:b.html,idempotencyKey:c.id+'-'+(+new Date(c.ts))+'-'+(c.mail.try=(c.mail.try||0)+1)}});
+    c.mail.estado='enviado';c.mail.extId=r.id||'';c.mail.at=new Date();c.mail.err=null;c.entrega='Enviado';
+    audit({actor:'sistema',accion:`Mail enviado a ${c.mail.to} · ${c.id}`,lineas:c.lineas,resultado:'Entregado al servicio de correo',razon:r.id?'ID de envío '+r.id:'',com:c.id});
+    if(manual)toast(`${c.id}: mail enviado a ${c.mail.to}`);
+  }catch(e){
+    c.mail.estado='error';c.mail.err=errTxtS(e);c.mail.code=e&&e.code;c.entrega='Error de envío';
+    audit({actor:'sistema',accion:`Falló el envío del mail ${c.id}`,lineas:c.lineas,resultado:'Error',razon:c.mail.err,com:c.id});
+    toast(`${c.id}: no se pudo enviar el mail. ${c.mail.err}`);
+  }
+  save();rerender();
+}
+
+async function checkInboxS(manual){
+  if(INT.busy)return;
+  if(!INT.cfg.inbound){if(manual)toast('El servidor no tiene configurada la recepción de mails.');return}
+  INT.busy=true;rerender();let nuevas=0;
+  try{
+    const r=await api('/api/inbox');
+    const ems=(r.emails||[]).slice().sort((a,b)=>new Date(a.date)-new Date(b.date));
+    for(const mm of ems){
+      const id=mm.id;if(!id||SEEN.has(id))continue;SEEN.add(id);
+      const subject=String(mm.subject||''),from=String(mm.from||'');
+      let ts=new Date(mm.date||Date.now());if(isNaN(ts))ts=new Date();
+      const body=cleanReply(String(mm.text||''));
+      const ref=(subject.match(/COM-\d{5}/)||body.match(/COM-\d{5}/)||[])[0];const c=ref&&getC(ref);
+      if(!c||c.dir!=='out'||!body)continue;
+      if(ts<new Date(c.ts))continue;
+      if(INBOX.some(x=>x.extId===id))continue;
+      await processIncoming({text:body,from,subject,ts,extId:id,origen:'Mail'},c);nuevas++;
+    }
+    MCFG.lastCheck=new Date();MCFG.lastErr=null;
+    if(manual||nuevas)toast(nuevas?`${nuevas} respuesta(s) nueva(s) procesada(s)`:'Sin respuestas nuevas');
+  }catch(e){MCFG.lastErr=errTxtS(e);if(manual)toast('No se pudieron leer las respuestas. '+MCFG.lastErr)}
+  INT.busy=false;save();rerender();
+}
+
+function saveNowS(){try{
   const st={v:3,hoy:iso(HOY),LINES,COMMS,RETIROS,IMPORTS,AUDIT,INBOX,RESOLVED:[...RESOLVED],INFORMED:[...INFORMED],SEEN:[...SEEN],seq:{seqR,seqC,seqA,seqI,seqOC},
     MATX:MAT.slice(BASE_MAT),CFG,MCFG,PROVM:PROV.map(p=>p.contactos.map(c=>c.mail)),SOLM:SOLIC.map(s=>s.mail),COMPR_MAIL,LOGI,JEFE,PROVC:PROV.map(p=>p.conflicto||null),modo:dbMode()};
   const s=JSON.stringify(st);if(s===lastSaved)return;
   try{localStorage.setItem(SKEY,s)}catch(e){}
-  if(INT.cfg&&INT.cfg.db===false){lastSaved=s;return}
   if(saving){save();return}saving=true;
   fetch('/api/state',{method:'PUT',headers:{'content-type':'application/json'},body:s}).then(r=>{if(r.ok)lastSaved=s}).catch(()=>{}).finally(()=>{saving=false});
 }catch(e){}}
@@ -1403,6 +1551,49 @@ function loadState(raw){
   COMMS.forEach(c=>{if(c.mail&&['en cola','enviando'].includes(c.mail.estado)){c.mail.estado='pendiente';c.entrega='Pendiente de envío'}});
   return true;
 }
+
+async function interpretS(kind,text,Ls){
+  if(INT.cfg.ia){
+    try{
+      const r=await api('/api/interpret',{method:'POST',body:{prompt:interpPrompt(kind,text,Ls)}});const v=r.json;
+      if(v&&Array.isArray(v.lineas)){
+        const ok=v.lineas.filter(x=>x&&Ls.some(L=>L.id===x.id)).map(x=>Object.assign({},x,{certeza:Math.max(0,Math.min(100,+x.certeza||0))}));
+        Ls.forEach(L=>{if(!ok.some(x=>x.id===L.id))ok.push({id:L.id,accion:(kind==='usuario'||kind==='comprador')?'consulta':'no_menciona',certeza:50,razon:'Claude no devolvió esta línea.'})});
+        INT.st.ia='Claude';return {resumen:String(v.resumen||''),lineas:ok,motor:'Claude'};
+      }
+    }catch(e){INT.st.ia='reglas locales (Claude no respondió)'}
+  }
+  return heur(kind,text,Ls);
+}
+
+/* persistencia */
+const SKEY='ac_state_v3';let svT=null;
+function save(){clearTimeout(svT);svT=setTimeout(saveNow,SERVER?1200:250)}
+function saveNowA(){try{
+  const st={v:3,hoy:iso(HOY),LINES,COMMS,RETIROS,IMPORTS,AUDIT,INBOX,RESOLVED:[...RESOLVED],INFORMED:[...INFORMED],SEEN:[...SEEN],seq:{seqR,seqC,seqA,seqI,seqOC},
+    MATX:MAT.slice(BASE_MAT),CFG,MCFG,PROVM:PROV.map(p=>p.contactos.map(c=>c.mail)),SOLM:SOLIC.map(s=>s.mail),COMPR_MAIL,LOGI,JEFE,PROVC:PROV.map(p=>p.conflicto||null)};
+  localStorage.setItem(SKEY,JSON.stringify(st));
+}catch(e){}}
+function loadState(raw){
+  let st=null;try{st=JSON.parse((raw===undefined?localStorage.getItem(SKEY):raw)||'null',(k,v)=>(['ts','fecha','contactAt','at','recv','resp','lastCheck'].includes(k)&&typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(v))?new Date(v):v)}catch(e){st=null}
+  if(!st||st.v!==3)return false;
+  const dd=Math.round((HOY-new Date(st.hoy+'T00:00:00'))/864e5);
+  LINES=st.LINES||[];COMMS=st.COMMS||[];RETIROS=st.RETIROS||[];IMPORTS=st.IMPORTS||[];AUDIT=st.AUDIT||[];INBOX=st.INBOX||[];
+  RESOLVED=new Set(st.RESOLVED||[]);INFORMED=new Set(st.INFORMED||[]);(st.SEEN||[]).forEach(x=>SEEN.add(x));
+  ({seqR,seqC,seqA,seqI,seqOC}=Object.assign({seqR:1,seqC:1,seqA:1,seqI:1,seqOC:13100},st.seq||{}));
+  (st.MATX||[]).forEach(m=>MAT.push(m));
+  if(dd)LINES.forEach(L=>{L.off-=dd;L.sol.off-=dd});
+  LINES.forEach(L=>{const s=SOLIC.find(x=>x.n===L.solic.n);if(s)L.solic=s});
+  if(st.CFG){CFG.t=st.CFG.t||CFG.t;CFG.td=st.CFG.td||CFG.td;(st.CFG.agentes||[]).forEach(a=>{const b=CFG.agentes.find(x=>x.id===a.id);if(b){b.modo=a.modo;if(a.umbral!=null)b.umbral=a.umbral}})}
+  if(st.MCFG){const k=st.MCFG;Object.assign(MCFG,{lastErr:null,from:k.from||MCFG.from,replyTo:k.replyTo||'',defMail:k.defMail||MCFG.defMail,auto:k.auto!==false,poll:k.poll||2,query:(k.query&&!/newer_than:7d$|-in:sent/.test(k.query))?k.query:MCFG.query,lastCheck:k.lastCheck||null});
+    if(k.send&&k.send.tool)MCFG.send.tool=k.send.tool;if(k.inb){if(k.inb.search)MCFG.inb.search=k.inb.search;if(k.inb.get)MCFG.inb.get=k.inb.get}}
+  if(st.PROVM)st.PROVM.forEach((ms,i)=>ms.forEach((m,j)=>{if(PROV[i]&&PROV[i].contactos[j]&&m)PROV[i].contactos[j].mail=m}));
+  if(st.PROVC)st.PROVC.forEach((c,i)=>{if(PROV[i])PROV[i].conflicto=c||null});
+  if(st.SOLM)st.SOLM.forEach((m,i)=>{if(SOLIC[i]&&m)SOLIC[i].mail=m});
+  if(st.COMPR_MAIL)Object.assign(COMPR_MAIL,st.COMPR_MAIL);if(st.LOGI&&st.LOGI.mail)LOGI.mail=st.LOGI.mail;if(st.JEFE&&st.JEFE.mail)JEFE.mail=st.JEFE.mail;
+  COMMS.forEach(c=>{if(c.mail&&['en cola','enviando'].includes(c.mail.estado)){c.mail.estado='pendiente';c.entrega='Pendiente de envío'}});
+  return true;
+}
 let rrT=null;
 function rerender(){clearTimeout(rrT);rrT=setTimeout(()=>{renderAll();if(DR&&!document.activeElement?.closest?.('.drawer textarea,.drawer input,.drawer select'))openLine(DR);renderIntSt()},60)}
 function renderIntSt(){const h=$('#intst');if(!h)return;
@@ -1418,8 +1609,8 @@ const ACC_SOL=['aprueba','rechaza','consulta'];
 
 function intPanel(){
   return `<div class="three">
-   <div class="card"><h3>Correo saliente ${stPill(INT.st.send)}</h3><p>Los mails a proveedores, solicitantes, compradores y logística salen por Resend desde <span class="mono">${esc(MCFG.from)}</span>.</p>
-     <div class="sub">Respuestas a: <span class="mono">${esc(MCFG.replyTo||'(remitente)')}</span></div>
+   <div class="card"><h3>Correo saliente ${stPill(INT.st.send)}</h3><p>Los mails a proveedores, solicitantes, compradores y logística salen por ${esc(MCFG.send.server)} desde <span class="mono">${esc(MCFG.from)}</span>.</p>
+     <div class="sub">Herramienta: <span class="mono">${esc(MCFG.send.tool||'—')}</span> · Respuestas a: <span class="mono">${esc(MCFG.replyTo||'(remitente)')}</span></div>
      <div class="sub">${COMMS.filter(c=>c.mail&&c.mail.estado==='enviado').length} enviados · ${COMMS.filter(c=>c.mail&&['error','pendiente'].includes(c.mail.estado)).length} con error o pendientes</div></div>
    <div class="card"><h3>Bandeja de entrada ${stPill(INT.busy?'revisando…':INT.st.inb)}</h3><p>Lee las respuestas en ${esc(MCFG.inb.server)}, las vincula por la referencia <span class="mono">COM-#####</span> del asunto y las pasa al agente de interpretación.</p>
      <div class="sub">Última revisión: ${MCFG.lastCheck?fdt(MCFG.lastCheck):'nunca'}${MCFG.auto?` · automática cada ${MCFG.poll} min`:' · manual'}${MCFG.lastErr?` · <span style="color:var(--err)">${esc(MCFG.lastErr)}</span>`:''}</div>
@@ -1662,9 +1853,10 @@ function tick(){const d=new Date();$('#clk').textContent=p2(d.getHours())+':'+p2
 $('#usr').addEventListener('change',()=>{toast('Perfil: '+perfil());if(DR)openLine(DR)});
 
 (async()=>{
+  SERVER=await detectServer();
   let ok=false,srv=null;
-  try{const r=await fetch('/api/state',{cache:'no-store'});if(r.status===401){location.href='/login';return}if(r.ok){srv=await r.text();ok=loadState(srv)}}catch(e){}
-  if(!ok&&srv===null){try{ok=loadState(localStorage.getItem(SKEY))}catch(e){}}
+  if(SERVER){try{const r=await fetch('/api/state',{cache:'no-store'});if(r.ok){srv=await r.text();ok=loadState(srv)}}catch(e){}}
+  if(!ok&&srv===null)ok=loadState();
   if(!ok&&dbMode()!=='vacia')init();
   tick();setInterval(tick,15000);
   go(location.hash.slice(1)||'tablero');

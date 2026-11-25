@@ -1,6 +1,9 @@
 import { fail, json } from '@/lib/http';
 
 export async function POST(req: Request) {
+  try { return await handle(req); } catch (e) { return fail(`No se pudo conectar con Resend: ${(e as Error).message}`, 502, 'network'); }
+}
+async function handle(req: Request) {
   const key = process.env.RESEND_API_KEY;
   if (!key) return fail('Falta RESEND_API_KEY en el servidor', 500, 'config');
   const b = await req.json().catch(() => null);
