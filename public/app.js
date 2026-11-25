@@ -973,8 +973,8 @@ function openLine(id){
   if(ACTIVAS.includes(L.estado)){acts.push(['msg','Mensaje agrupado','']);acts.push(['call','Registrar llamado','hu'])}
   if(ESPERA.includes(L.estado))acts.push(['remind','Recordatorio agrupado','']);
   if(['gestion','sinresp'].includes(L.estado))acts.push(['esc','Escalar al comprador','dan']);
-  if(L.estado==='cambio'){acts.push(['acc','Intervención manual: aceptar','hu']);acts.push(['rej','Intervención manual: rechazar','dan']);
-    if(L.cambio&&['fecha','cantidad','material'].includes(L.cambio.tipo)&&(!L.consulta||['rechazada','consulta'].includes(L.consulta.estado)||L.consulta.cerrada))acts.push(['solq',L.consulta?'Volver a consultar al solicitante':'Consultar al solicitante',''])}
+  if(L.estado==='cambio'){if(hasOps(L))L.cambio.opciones.forEach(o=>acts.push(['acc:'+o.k,'Intervención manual: aceptar opción '+o.k,'hu']));else acts.push(['acc','Intervención manual: aceptar','hu']);acts.push(['rej','Intervención manual: rechazar','dan']);
+    if(L.cambio&&needSol(L)&&(!L.consulta||['rechazada','consulta'].includes(L.consulta.estado)||L.consulta.cerrada))acts.push(['solq',L.consulta?'Volver a consultar al solicitante':'Consultar al solicitante',''])}
   if(L.consulta||L.compDec)acts.push(['solv','Ver la decisión y sus mails',''])
   if(L.estado==='confirmada')acts.push(['ready','Consultar material listo','pri']);
   if(L.estado==='lista')acts.push(['pick','Coordinar retiro con logística','pri']);
@@ -990,8 +990,8 @@ function openLine(id){
         <tr><td><b>Código</b></td><td class="mono">${M.c}</td><td class="mono">${esc(N.c)}</td></tr><tr><td><b>Descripción</b></td><td>${esc(M.d)}</td><td>${esc(N.d)}</td></tr>
         <tr><td><b>Precio unitario</b></td><td class="mono">${usd(L.precio)}</td><td class="mono">${usd(N.p)} <span class="sub">(${((N.p-L.precio)/L.precio*100>0?'+':'')}${((N.p-L.precio)/L.precio*100).toFixed(1)} %)</span></td></tr>
         <tr><td><b>Homologación</b></td><td colspan="2">${hom?'<span class="pill p-ok">Alternativo homologado en el maestro</span>':'<span class="pill p-wn">No homologado · requiere validación técnica</span>'}</td></tr></tbody></table></div>`})():''}
-      <div class="decg"><div><span class="lbl">Compras · ${esc(L.compr)}</span> ${decPillS(L.compDec&&L.compDec.estado)}${L.compDec&&L.compDec.comentario?`<div class="sub">«${esc(L.compDec.comentario.slice(0,140))}»</div>`:''}</div>
-        <div><span class="lbl">Solicitante · ${esc(L.solic.n)}</span> ${needSol(L)?decPillS(L.consulta&&L.consulta.estado):'<span class="pill p-mu">No aplica (cambio comercial)</span>'}${L.consulta&&L.consulta.comentario?`<div class="sub">«${esc(L.consulta.comentario.slice(0,140))}»</div>`:''}</div>
+      <div class="decg"><div><span class="lbl">Compras · ${esc(L.compr)}</span> ${decPillO(L.compDec)}${L.compDec&&L.compDec.comentario?`<div class="sub">«${esc(L.compDec.comentario.slice(0,140))}»</div>`:''}</div>
+        <div><span class="lbl">Solicitante · ${esc(L.solic.n)}</span> ${needSol(L)?decPillO(L.consulta):'<span class="pill p-mu">No aplica (cambio comercial)</span>'}${L.consulta&&L.consulta.comentario?`<div class="sub">«${esc(L.consulta.comentario.slice(0,140))}»</div>`:''}</div>
         <div class="sub">Regla: se acepta solo si ${needSol(L)?'aprueban los dos':'aprueba Compras'}; un rechazo prevalece. Todo se resuelve por mail.${L.pregunta?` Hay una pregunta abierta al proveedor (${L.pregunta.com}).`:''}</div></div></div>`:''}
     ${L.estado==='caida'?`<div class="alertbox er"><div><b>${esc(Pv.nom)} no va a entregar esta línea.</b>${L.caida&&L.caida.motivo?` «${esc(L.caida.motivo.slice(0,220))}»`:''}<br>La línea quedó caída y el proveedor marcado como conflictivo. Se avisó por mail a Compras (${esc(L.compr)}) y al solicitante (${esc(L.solic.n)}) para reasignar la compra.</div></div>`:''}
     ${['sinresp','escalada'].includes(L.estado)?`<div class="alertbox wn"><div><b>Sin respuesta hace ${L.sinRespH} h.</b> ${L.estado==='escalada'?'Escalado al comprador. Proveedor marcado como conflictivo.':'Próximo paso: '+(L.sinRespH>=CFG.t[2]?'escalamiento al comprador':'llamado telefónico')+'.'}</div></div>`:''}
@@ -1040,6 +1040,7 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b||!DR)return;
   const L=getL(DR),ip=L.prov,Pv=P(ip),c=Pv.contactos[0],M=MAT[L.mat];
   const pend=LINES.filter(l=>l.prov===ip&&ACTIVAS.includes(l.estado));
+  if(b.dataset.act.startsWith('acc:')){aceptarCambio(L,{quien:'humano',opcion:b.dataset.act.slice(4)});toast('Opción '+b.dataset.act.slice(4)+' aceptada: se avisó por mail a todas las partes');renderAll();openLine(L.id);return}
   switch(b.dataset.act){
    case 'start':{const rc=LINES.filter(l=>l.prov===ip&&l.estado==='recibida');const cm=sendContact(rc);toast(rc.length>1?`${cm.id}: el agente agrupó ${rc.length} líneas en un solo mensaje`:`${cm.id}: el agente contactó a ${c.n}`);break}
    case 'msg':openComposer(ip,pend.map(l=>l.id),'msg',L.id);return;
@@ -1053,7 +1054,7 @@ document.addEventListener('click',e=>{
    case 'esc':L.estado='escalada';L.sinRespH=L.sinRespH||CFG.t[3];comm({quien:'humano',autor:perfil(),dir:'out',con:'comprador',prov:ip,contacto:{n:L.compr},canal:'Mail interno',asunto:'Escalamiento manual',txt:`Escalo la ${L.oc}/${L.pos} de ${Pv.nom}: no logramos confirmación.`,lineas:[L]});toast('Escalado al comprador');break;
    case 'acc':aceptarCambio(L,{quien:'humano'});toast('Cambio aceptado: se avisó por mail a todas las partes');break;
    case 'rej':rechazarCambio(L,{quien:'humano',por:'manual'});toast('Cambio rechazado: se avisó por mail a todas las partes');break;
-   case 'ready':{const cf=LINES.filter(l=>l.prov===ip&&l.estado==='confirmada');comm({quien:'agente',dir:'out',con:'proveedor',prov:ip,contacto:c,canal:Pv.canal,txt:msgListo(cf),lineas:cf});comm({quien:'proveedor',dir:'in',con:'proveedor',prov:ip,contacto:c,canal:Pv.canal,txt:`Sí, está todo listo. Entrega ${(Pv.contactos[1]||c).n}.`,lineas:cf,res:resMap(cf,()=>'Material listo')});cf.forEach(l=>l.estado='lista');toast(`${cf.length} línea(s) listas para retiro`);break}
+   case 'ready':{const cf=LINES.filter(l=>l.prov===ip&&l.estado==='confirmada');const cm=comm({quien:'agente',ag:'seguimiento',dir:'out',con:'proveedor',prov:ip,contacto:c,canal:'Mail',asunto:`Consulta de material listo para retiro · ${cf.length} posición${cf.length>1?'es':''}`,txt:msgListo(cf),lineas:cf});cf.forEach(l=>ev(l,`Consulta de material listo enviada (${cm.id}). Se espera la respuesta del proveedor.`,{quien:'agente',ag:'seguimiento',noAudit:true}));toast(`${cm.id}: consulta enviada a ${c.n} por ${cf.length} línea(s)`);break}
    case 'pick':{const ls=LINES.filter(l=>l.prov===ip&&l.estado==='lista');const rs=pedirRetiro(ls);toast(`Retiro ${rs[0].id} solicitado con ${ls.length} línea(s)`);break}
    case 'done':{const r=RETIROS.find(x=>x.id===L.retiro);const ls=r?r.lineas.map(getL).filter(Boolean):[L];if(r)r.estado='Realizado';ls.forEach(l=>l.estado='cerrada');comm({quien:'logistica',dir:'in',con:'logistica',prov:ip,contacto:{n:'Operador logístico'},canal:'API logística',txt:`Retiro ${L.retiro||''} realizado.`,lineas:ls});toast('Retiro realizado');break}
   }
@@ -1291,7 +1292,7 @@ async function checkInboxA(manual){
 /* interpretación */
 const ACC_L={confirma:'Confirma',cambia_fecha:'Cambia fecha',cambia_cantidad:'Cambia cantidad',propone_material:'Propone otro material',cambia_precio:'Cambia precio',material_listo:'Material listo',no_entrega:'No entrega (se cae la línea)',sin_novedad:'Sin novedad',no_menciona:'No la menciona',
   aprueba:'Aprueba',rechaza:'Rechaza',consulta:'Consulta / pide más datos',retiro_confirmado:'Retiro confirmado',retiro_realizado:'Retiro realizado'};
-function lineCtx(L){const M=MAT[L.mat];return {id:L.id,oc_pos:`${L.oc}/${L.pos}`,material:`${M.c} ${M.d}`,cantidad:`${L.cant} ${M.um}`,fecha_entrega:iso(dOff(L.off)),precio_usd:L.precio,cambio_en_curso:L.cambio?`${L.cambio.campo}: ${L.cambio.de} → ${L.cambio.a}`:null}}
+function lineCtx(L){const M=MAT[L.mat];return {id:L.id,oc_pos:`${L.oc}/${L.pos}`,material:`${M.c} ${M.d}`,cantidad:`${L.cant} ${M.um}`,fecha_entrega:iso(dOff(L.off)),precio_usd:L.precio,cambio_en_curso:L.cambio?(hasOps(L)?L.cambio.opciones.map(o=>`Opción ${o.k}: ${opTxt(L,o)}`).join(' | '):`${L.cambio.campo}: ${L.cambio.de} → ${L.cambio.a}`):null}}
 function interpPrompt(kind,text,Ls){
   const cat=MAT.map(m=>`${m.c} | ${m.d} | ${m.um}`).join('\n');
   const base=`Sos el agente de interpretación de un sistema de activación de compras (expediting) de una empresa petrolera argentina. Hoy es ${iso(new Date())}.
@@ -1305,7 +1306,8 @@ MAIL RECIBIDO:
 `;
   if(kind==='usuario'||kind==='comprador')return base+`
 Quien responde es ${kind==='usuario'?'el usuario solicitante interno':'el comprador (o el jefe de Compras) del cliente'}. Se le consultó si aprueba un cambio propuesto por el proveedor. Si hace una pregunta o pide más información en lugar de decidir, la acción es "consulta" y en "comentario" va la pregunta textual.
-Devolvé SOLO JSON: {"resumen":string,"lineas":[{"id":string,"accion":"aprueba"|"rechaza"|"consulta","comentario":string,"certeza":0-100,"razon":string}]}
+Si el cambio en curso tiene alternativas (Opción A, B…), indicá en "opcion" la letra que elige (o null si no la indica).
+Devolvé SOLO JSON: {"resumen":string,"lineas":[{"id":string,"accion":"aprueba"|"rechaza"|"consulta","opcion":string|null,"comentario":string,"certeza":0-100,"razon":string}]}
 Una entrada por cada línea. certeza = qué tan seguro estás de la interpretación (100 = explícito e inequívoco). razon: explicación breve en español citando el texto.`;
   if(kind==='logistica')return base+`
 Quien responde es el operador logístico sobre una solicitud de retiro.
@@ -1322,6 +1324,7 @@ Quien responde es el proveedor. Para cada línea decidí una acción:
 - sin_novedad: la menciona sin cambios ni confirmación.
 - no_menciona: no dice nada de esa línea.
 Si el mail habla en general sin distinguir posiciones, aplicalo a todas.
+Si para una misma línea el proveedor ofrece alternativas (por ejemplo otro material en la fecha pactada, o el mismo material más tarde), devolvé una entrada por cada alternativa con el mismo id.
 CATÁLOGO DE MATERIALES (código | descripción | unidad):
 ${cat}
 Devolvé SOLO JSON: {"resumen":string,"lineas":[{"id":string,"accion":string,"fecha":string|null,"cantidad":number|null,"material_codigo":string|null,"material_desc":string|null,"precio":number|null,"certeza":0-100,"razon":string}]}
@@ -1338,7 +1341,7 @@ function heur(kind,text,Ls){
     if(kind==='usuario'||kind==='comprador'){
       if(/(no (lo )?acept|rechaz|no (nos )?sirve|no podemos|no estoy de acuerdo)/.test(s))a='rechaza';
       else if(/(acepto|aceptamos|apruebo|aprobamos|aprobado|de acuerdo|conforme|\bok\b|sí|si,|avancen|adelante)/.test(s))a='aprueba';else{a='consulta';cert=55}
-      x.comentario=text.slice(0,200);
+      x.comentario=text.slice(0,200);const om=s.match(/opci[oó]n\s*([a-c])\b/i)||s.match(/aprueb\w*\s+(?:la\s+)?([a-c])\b/i);if(om)x.opcion=om[1].toUpperCase();
     }else if(kind==='logistica'){a=/realizad|retirad|entregad/.test(s)?'retiro_realizado':/confirm|agendad|programad/.test(s)?'retiro_confirmado':'sin_novedad'}
     else{
       const code=(s.match(/\b(\d{6})\b/)||[])[1];const fe=parseFecha(s.match(/(?<![\d\/])\d{1,2}[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?(?![\d\/])|\d{4}-\d{2}-\d{2}/)?.[0]);
@@ -1402,8 +1405,8 @@ async function processIncoming(m,c,o){
   return inb;
 }
 function afterApply(chg,cons){
-  if(chg.length)escalarCambios(chg);
-  const q=cons.filter(L=>L.cambio&&['fecha','cantidad','material'].includes(L.cambio.tipo)&&!(L.consulta&&L.consulta.estado==='pendiente'));
+  if(chg.length)escalarCambios(uniqL(chg));
+  const q=uniqL(cons).filter(L=>L.cambio&&needSol(L)&&!(L.consulta&&L.consulta.estado==='pendiente'&&!L.consulta.cerrada));
   if(q.length&&CFG.agentes.find(a=>a.id==='solicitante').modo!=='off')consultarSolicitante(q,{});
 }
 function applyInterp(kind,L,r,cid,chg,cons){
@@ -1418,22 +1421,34 @@ function applyInterp(kind,L,r,cid,chg,cons){
     case 'confirma':if(PEND_CONF.includes(L.estado)&&L.estado!=='cambio'){L.estado='confirmada';nA(`Confirmación registrada desde ${cid}.`)}break;
     case 'material_listo':if(['confirmada','gestion','sinresp','escalada'].includes(L.estado)){L.estado='lista';nA(`Material listo según ${cid}.`)}break;
     case 'cambia_fecha':{const d=parseFecha(r.fecha);const n=d?offOf(d):L.off+5;if(n===L.off){nA(`El proveedor menciona la fecha pactada (${cid}).`);break}
-      L.cambio={tipo:'fecha',campo:'Fecha de entrega',de:fdl(dOff(L.off)),a:fdl(dOff(n)),dias:n-L.off,com:cid};L.estado='cambio';nA(`Cambio propuesto: fecha ${fdl(dOff(L.off))} → ${fdl(dOff(n))}.`);chg.push(L);cons.push(L);break}
+      setCambio(L,{tipo:'fecha',campo:'Fecha de entrega',de:fdl(dOff(L.off)),a:fdl(dOff(n)),dias:n-L.off,com:cid});L.estado='cambio';nA(`Cambio propuesto: fecha ${fdl(dOff(L.off))} → ${fdl(dOff(n))}.`);chg.push(L);cons.push(L);break}
     case 'cambia_cantidad':{const n=Math.max(1,Math.round(+r.cantidad||Math.floor(L.cant/2)));if(n===L.cant){nA('Cantidad sin cambios.');break}
-      L.cambio=n<L.cant?{tipo:'cantidad',campo:'Cantidad',de:`${num(L.cant)} ${M.um}`,a:`${num(n)} ahora + ${num(L.cant-n)} en 15 días`,parcial:n,com:cid}:{tipo:'cantidad',campo:'Cantidad',de:`${num(L.cant)} ${M.um}`,a:`${num(n)} ${M.um}`,cant:n,com:cid};
-      L.estado='cambio';nA(`Cambio propuesto: cantidad ${L.cambio.de} → ${L.cambio.a}.`);chg.push(L);cons.push(L);break}
-    case 'cambia_precio':{const np=+(+r.precio||L.precio*1.05).toFixed(2);L.cambio={tipo:'precio',campo:'Precio unitario',de:usd(L.precio),a:usd(np),precio:np,com:cid};L.estado='cambio';nA(`Cambio propuesto: precio ${usd(L.precio)} → ${usd(np)}.`);chg.push(L);break}
+      setCambio(L,n<L.cant?{tipo:'cantidad',campo:'Cantidad',de:`${num(L.cant)} ${M.um}`,a:`${num(n)} ahora + ${num(L.cant-n)} en 15 días`,parcial:n,com:cid}:{tipo:'cantidad',campo:'Cantidad',de:`${num(L.cant)} ${M.um}`,a:`${num(n)} ${M.um}`,cant:n,com:cid});
+      L.estado='cambio';nA(`Cambio propuesto: cantidad ${num(L.cant)} ${M.um} → ${n<L.cant?num(n)+' ahora + '+num(L.cant-n)+' en 15 días':num(n)+' '+M.um}.`);chg.push(L);cons.push(L);break}
+    case 'cambia_precio':{const np=+(+r.precio||L.precio*1.05).toFixed(2);setCambio(L,{tipo:'precio',campo:'Precio unitario',de:usd(L.precio),a:usd(np),precio:np,com:cid});L.estado='cambio';nA(`Cambio propuesto: precio ${usd(L.precio)} → ${usd(np)}.`);chg.push(L);break}
     case 'propone_material':{let mi=r.material_codigo?MAT.findIndex(m=>m.c===String(r.material_codigo)):-1;
       if(mi<0){const d=String(r.material_desc||'Material alternativo propuesto por el proveedor').slice(0,90);mi=MAT.findIndex(m=>m.d.toLowerCase()===d.toLowerCase());
         if(mi<0){MAT.push({c:'NUEVO-'+String(MAT.length-BASE_MAT+1).padStart(3,'0'),d,um:M.um,p:+(+r.precio||M.p).toFixed(2),nuevo:true});mi=MAT.length-1}}
       if(mi===L.mat){nA('El proveedor menciona el mismo material.');break}
-      const N=MAT[mi];L.cambio={tipo:'material',campo:'Material',de:`${M.c} · ${M.d}`,a:`${N.c} · ${N.d}`,mat:mi,precio:N.p,com:cid};L.estado='cambio';
+      const N=MAT[mi];setCambio(L,{tipo:'material',campo:'Material',de:`${M.c} · ${M.d}`,a:`${N.c} · ${N.d}`,mat:mi,precio:N.p,com:cid});L.estado='cambio';
       nA(`El proveedor propone otro material: ${N.c} ${N.d}${N.nuevo?' (sin código en el maestro)':''}.`);
       ev(L,`Control técnico-comercial del material propuesto: precio ${usd(M.p)} → ${usd(N.p)} (${((N.p-M.p)/M.p*100).toFixed(1)} %). ${ALT[L.mat]&&ALT[L.mat].includes(mi)?'Figura como alternativo homologado en el maestro.':'No figura como alternativo homologado: requiere validación técnica.'}`,{quien:'agente',ag:'control',cert:ALT[L.mat]&&ALT[L.mat].includes(mi)?96:72,razon:'Comparación contra el maestro de materiales y equivalencias.'});
       chg.push(L);cons.push(L);break}
     case 'no_entrega':lineaCaida(L,cid);break;
     default:nA(`Respuesta registrada sin cambios para esta línea (${cid}).`);
   }
+}
+function origTxt(L){const M=MAT[L.mat];return `${M.c} ${M.d} · ${num(L.cant)} ${M.um} · entrega ${fdl(dOff(L.off))}`}
+function opTxt(L,o){return o.tipo==='material'?`${o.campo}: ${o.de} → ${o.a} (misma fecha y cantidad)`:o.tipo==='fecha'?`${o.campo}: ${o.de} → ${o.a} (mismo material)`:`${o.campo}: ${o.de} → ${o.a}`}
+function setCambio(L,nc){
+  const cur=L.cambio;
+  if(cur&&cur.com&&cur.com===nc.com){
+    const ops=cur.tipo==='opciones'?cur.opciones.slice():[Object.assign({k:'A'},cur)];
+    if(ops.some(o=>o.tipo===nc.tipo&&o.a===nc.a))return;
+    ops.push(Object.assign({k:String.fromCharCode(65+ops.length)},nc));
+    L.cambio={tipo:'opciones',campo:'Alternativas del proveedor',de:origTxt(L),a:ops.map(o=>`${o.k}) ${opTxt(L,o)}`).join(' · '),opciones:ops,com:nc.com};
+    ev(L,`El proveedor ofrece ${ops.length} alternativas: ${ops.map(o=>o.k+') '+opTxt(L,o)).join(' · ')}.`,{quien:'agente',ag:'interprete',noAudit:true});
+  }else L.cambio=nc;
 }
 /* revisión humana */
 function reviewItems(){return AUDIT.filter(a=>a.pend&&!a.pend.done).sort((a,b)=>b.ts-a.ts)}
@@ -1451,15 +1466,28 @@ function resolveReview(aid,ok,acc){
 }
 
 
+/* ---------- una sola pestaña activa (evita mails duplicados) ---------- */
+const TAB=(()=>{let x=null;try{x=sessionStorage.getItem('ac_tab')}catch(e){}if(!x){x=Math.random().toString(36).slice(2,10);try{sessionStorage.setItem('ac_tab',x)}catch(e){}}return x})(),LKEY='ac_leader';let LEADER=false,lockT=null;
+function lockRead(){try{return JSON.parse(localStorage.getItem(LKEY)||'null')}catch(e){return null}}
+function lockWrite(){try{localStorage.setItem(LKEY,JSON.stringify({id:TAB,ts:Date.now()}))}catch(e){}}
+function lockTick(){const l=lockRead();
+  if(!l||l.id===TAB||Date.now()-l.ts>15000){lockWrite();if(!LEADER){LEADER=true;hideLock()}}
+  else if(LEADER){LEADER=false;showLock()}else showLock()}
+function showLock(){if($('#lockOv'))return;const d=document.createElement('div');d.id='lockOv';d.className='lockov';
+  d.innerHTML='<div class="lockbox"><h2>La aplicación está abierta en otra pestaña o ventana</h2><p>Para no procesar dos veces las mismas respuestas ni mandar mails duplicados, solo una puede estar activa a la vez.</p><button class="go pri" id="lockTake">Usar esta pestaña</button></div>';
+  document.body.appendChild(d);$('#lockTake').onclick=()=>{try{sessionStorage.setItem('ac_take','1')}catch(e){}lockWrite();location.reload()}}
+function hideLock(){const d=$('#lockOv');if(d)d.remove()}
+function startLock(){let tk=null;try{tk=sessionStorage.getItem('ac_take');sessionStorage.removeItem('ac_take')}catch(e){}if(tk)lockWrite();lockTick();lockT=setInterval(lockTick,5000);window.addEventListener('storage',e=>{if(e.key===LKEY)lockTick()});window.addEventListener('beforeunload',()=>{let tk=null;try{tk=sessionStorage.getItem('ac_take')}catch(e){}if(tk)return;const l=lockRead();if(l&&l.id===TAB)try{localStorage.removeItem(LKEY)}catch(e){}})}
+
 /* ---------- modo de ejecución: artefacto (conectores de claude.ai) o servidor (Vercel, rutas /api) ---------- */
 let SERVER=false;
 async function detectServer(){try{const r=await fetch('/api/config',{cache:'no-store'});if(r.status===401){location.href='/login';return true}if(!r.ok)return false;const j=await r.json();return !!(j&&j.server)}catch(e){return false}}
 function intInit(){return SERVER?intInitS():intInitA()}
 function schedulePoll(){return SERVER?schedulePollS():schedulePollA()}
 function sendMail(c,m){return SERVER?sendMailS(c,m):sendMailA(c,m)}
-function checkInbox(m){return SERVER?checkInboxS(m):checkInboxA(m)}
+function checkInbox(m){if(!LEADER)return;return SERVER?checkInboxS(m):checkInboxA(m)}
 function interpret(k,t,Ls){return SERVER?interpretS(k,t,Ls):interpretA(k,t,Ls)}
-function saveNow(){return SERVER?saveNowS():saveNowA()}
+function saveNow(){if(!LEADER)return;return SERVER?saveNowS():saveNowA()}
 const errTxtS=e=>(e&&e.message)?String(e.message).slice(0,240):'Error de comunicación con el servidor.';
 let lastSaved='',saving=false;
 async function api(path,o){
@@ -1515,6 +1543,7 @@ async function checkInboxS(manual){
       if(!c||c.dir!=='out'||!body)continue;
       if(ts<new Date(c.ts))continue;
       if(INBOX.some(x=>x.extId===id))continue;
+      try{const cl=await fetch('/api/inbox/claim',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id})});if(cl.status===409)continue}catch(e){}
       await processIncoming({text:body,from,subject,ts,extId:id,origen:'Mail'},c);nuevas++;
     }
     MCFG.lastCheck=new Date();MCFG.lastErr=null;
@@ -1664,12 +1693,12 @@ function rSolic(el){
   const th=L?COMMS.filter(c=>c.lineas.includes(L.id)&&+c.ts>=t0&&c.canal!=='API logística').sort((a,b)=>a.ts-b.ts):[];
   const est=x=>x.cambio?'<span class="pill p-wn">Abierto</span>':'<span class="pill p-mu">Resuelto</span>';
   el.innerHTML=`<div class="split">
-   <div class="plist">${ls.map(x=>`<button class="pbtn${x.id===SOLSEL?' on':''}" data-solsel="${x.id}"><b>${x.oc}/${x.pos} · ${esc(P(x.prov).nom)}</b><span class="sub">${esc((x.consulta||{}).campo||(x.cambio&&x.cambio.campo)||'Cambio')}</span><span class="row">${est(x)} <span class="sub">Compras</span>${decPillS(x.compDec&&x.compDec.estado)}${x.consulta?` <span class="sub">Solic.</span>${decPillS(x.consulta.estado)}`:''}</span></button>`).join('')||'<div class="empty">No hay cambios a decidir. Aparecen cuando un proveedor propone otra fecha, cantidad, precio o material.</div>'}</div>
+   <div class="plist">${ls.map(x=>`<button class="pbtn${x.id===SOLSEL?' on':''}" data-solsel="${x.id}"><b>${x.oc}/${x.pos} · ${esc(P(x.prov).nom)}</b><span class="sub">${esc((x.consulta||{}).campo||(x.cambio&&x.cambio.campo)||'Cambio')}</span><span class="row">${est(x)} <span class="sub">Compras</span>${decPillO(x.compDec)}${x.consulta?` <span class="sub">Solic.</span>${decPillO(x.consulta)}`:''}</span></button>`).join('')||'<div class="empty">No hay cambios a decidir. Aparecen cuando un proveedor propone otra fecha, cantidad, precio o material.</div>'}</div>
    <div class="main">${L?`
     <div class="blk"><div class="blk-h"><h3>${L.oc}/${L.pos} · ${esc(MAT[L.mat].d)}</h3><span class="s">${esc(P(L.prov).nom)} · SOLPED ${L.solped}</span><div class="r">${est(L)}<button class="go sm" data-open="${L.id}">Abrir línea</button></div></div>
      ${L.cambio?`<div class="alertbox wn"><div><b>Propuesta del proveedor:</b> ${esc(L.cambio.campo)} ${esc(L.cambio.de)} → <b>${esc(L.cambio.a)}</b></div></div>`:''}
-     <div class="facts"><div><span>Compras · ${esc(L.compr)}</span><b>${decPillS(L.compDec&&L.compDec.estado)}</b><span class="sub">${L.compDec&&L.compDec.comentario?'«'+esc(L.compDec.comentario.slice(0,120))+'»':L.compDec?'Pedido '+fdt(new Date(L.compDec.ts)):''}</span></div>
-      <div><span>Solicitante · ${esc(L.solic.n)}</span><b>${L.consulta?decPillS(L.consulta.estado):'<span class="pill p-mu">No aplica</span>'}</b><span class="sub">${L.consulta&&L.consulta.comentario?'«'+esc(L.consulta.comentario.slice(0,120))+'»':L.consulta?'Pedido '+fdt(new Date(L.consulta.ts)):'Cambio comercial: decide Compras'}</span></div>
+     <div class="facts"><div><span>Compras · ${esc(L.compr)}</span><b>${decPillO(L.compDec)}</b><span class="sub">${L.compDec&&L.compDec.comentario?'«'+esc(L.compDec.comentario.slice(0,120))+'»':L.compDec?'Pedido '+fdt(new Date(L.compDec.ts)):''}</span></div>
+      <div><span>Solicitante · ${esc(L.solic.n)}</span><b>${L.consulta?decPillO(L.consulta):'<span class="pill p-mu">No aplica</span>'}</b><span class="sub">${L.consulta&&L.consulta.comentario?'«'+esc(L.consulta.comentario.slice(0,120))+'»':L.consulta?'Pedido '+fdt(new Date(L.consulta.ts)):'Cambio comercial: decide Compras'}</span></div>
       <div><span>Regla</span><b>${L.consulta?'Aprueban los dos o se rechaza':'Decide Compras'}</b><span class="sub">Recordatorio a las ${CFG.td[0]} h · jefe de Compras a las ${CFG.td[1]} h</span></div></div></div>
     <div class="blk"><div class="blk-h"><h3>Mails del circuito</h3><span class="s">${th.length} mensajes · en orden cronológico</span></div>
      <ol class="tl chat">${th.map(c=>`<li class="msg ${c.dir}"><span class="av ${c.quien}">${AVI[c.quien]}</span><div class="bub"><div class="h"><span class="pill rol">${c.dir==='out'?'PARA: ':'DE: '}${esc(ROL[c.con]||'')}</span><b>${esc(c.quien==='agente'?agN(c.ag||agOf(c)):c.quien==='solicitante'?L.solic.n:c.quien==='humano'?(c.autor||c.contacto.n):c.quien==='proveedor'?c.contacto.n:ACTOR[c.quien])}</b>${dirTag(c)}<span class="mono">${fdt(c.ts)}</span><button class="lk" data-com="${c.id}">${c.id}</button>${c.mail?mailPill(c):''}</div>${c.asunto?`<p><b>${esc(c.asunto)}</b></p>`:''}<p>${esc(c.txt)}</p>${c.res[L.id]?(()=>{const x=c.inb&&INBOX.find(i=>i.id===c.inb),r=x&&x.res.find(y=>y.id===L.id);return `<div class="resl">Interpretación: <span>${esc(c.res[L.id])}</span>${r?' '+certBar(r.certeza)+' '+decPill(r.dec):''}</div>`})():''}</div></li>`).join('')}</ol></div>
@@ -1722,29 +1751,34 @@ function agStats(id){const r=AUDIT.filter(a=>a.ag===id&&a.actor==='agente');cons
 
 /* ---------- decisión de cambios: comprador + solicitante, todo por mail ---------- */
 const ROL={proveedor:'PROVEEDOR',usuario:'SOLICITANTE',comprador:'COMPRADOR',logistica:'LOGÍSTICA',jefe:'JEFE DE COMPRAS'};
-const needSol=L=>!!(L.cambio&&['fecha','cantidad','material'].includes(L.cambio.tipo));
+const needSol=L=>!!(L.cambio&&(['fecha','cantidad','material'].includes(L.cambio.tipo)||(L.cambio.tipo==='opciones'&&L.cambio.opciones.some(o=>['fecha','cantidad','material'].includes(o.tipo)))));
+const hasOps=L=>!!(L.cambio&&L.cambio.tipo==='opciones');
+const uniqL=Ls=>Ls.filter((L,i,a)=>a.findIndex(x=>x.id===L.id)===i);
+function propTxt(L,ind){ind=ind||'  ';return hasOps(L)?`${ind}El proveedor ofrece ${L.cambio.opciones.length} alternativas (elegí una):\n${L.cambio.opciones.map(o=>`${ind}  Opción ${o.k}: ${opTxt(L,o)}`).join('\n')}`:`${ind}Propuesta: ${L.cambio.campo} ${L.cambio.de} → ${L.cambio.a}`}
+const askTxt=Ls=>uniqL(Ls).some(hasOps)?`Respondé este mail con APRUEBO ${uniqL(Ls).find(hasOps).cambio.opciones.map(o=>o.k).join(', APRUEBO ')} o RECHAZO${uniqL(Ls).length>1?' para cada posición':''}`:`Respondé este mail con APRUEBO o RECHAZO${uniqL(Ls).length>1?' para cada posición':''}`;
 const decTxt=s=>({pendiente:'esperando respuesta',aprobada:'aprobó',rechazada:'rechazó',consulta:'pidió más información'})[s]||'—';
+const decPillO=d=>d?decPillS(d.estado)+(d.opcion?` <span class="pill p-ac">Opción ${d.opcion}</span>`:''):decPillS(null);
 const decPillS=s=>({pendiente:'<span class="pill p-wn">Esperando</span>',aprobada:'<span class="pill p-ok">Aprobó</span>',rechazada:'<span class="pill p-er">Rechazó</span>',consulta:'<span class="pill p-ac">Preguntó</span>'})[s]||'<span class="pill p-mu">No aplica</span>';
-const cambioLn=L=>`• ${L.oc}/${L.pos} · ${MAT[L.mat].c} ${MAT[L.mat].d}\n  ${L.cambio.campo}: ${L.cambio.de} → ${L.cambio.a}`;
+const cambioLn=L=>`• ${L.oc}/${L.pos} · ${MAT[L.mat].c} ${MAT[L.mat].d} · ${num(L.cant)} ${MAT[L.mat].um} · entrega ${fd(dOff(L.off))}\n${propTxt(L)}`;
 const ctoSol=L=>({n:L.solic.n,a:L.solic.a,mail:L.solic.mail});
 
 function escalarCambios(Ls,o){
   o=o||{};
-  Object.entries(groupBy(Ls.filter(L=>L.cambio),L=>L.compr)).forEach(([cp,ls])=>{
+  Object.entries(groupBy(uniqL(Ls).filter(L=>L.cambio),L=>L.compr)).forEach(([cp,ls])=>{
     const c=comm({ts:o.ts,sim:o.sim,quien:'agente',ag:'escala',dir:'out',con:'comprador',prov:ls[0].prov,contacto:{n:cp},canal:'Mail interno',
       asunto:`Cambio de condiciones a decidir · ${ls.length>1?ls.length+' líneas':ls[0].oc+'/'+ls[0].pos}`,
-      txt:`Hola ${first(cp)},\n\n${P(ls[0].prov).nom} propone cambios que el agente no puede aceptar por su cuenta:\n${ls.map(L=>cambioLn(L)+(needSol(L)?`\n  Solicitante ${L.solic.n}: se le consulta en paralelo.`:'\n  Cambio comercial: decide solo Compras.')).join('\n')}\n\nRespondé este mail con APRUEBO o RECHAZO${ls.length>1?' para cada posición':''} y, si querés, un comentario. Si tenés una pregunta para el proveedor, escribila y se la hacemos llegar.\n\nRegla: el cambio se acepta solo si lo aprueban Compras${ls.some(needSol)?' y el solicitante':''}. Si cualquiera lo rechaza, se le pide al proveedor mantener lo pactado.`,
+      txt:`Hola ${first(cp)},\n\n${P(ls[0].prov).nom} propone cambios que el agente no puede aceptar por su cuenta:\n${ls.map(L=>cambioLn(L)+(needSol(L)?`\n  Solicitante ${L.solic.n}: se le consulta en paralelo.`:'\n  Cambio comercial: decide solo Compras.')).join('\n')}\n\n${askTxt(ls)} y, si querés, un comentario. Si tenés una pregunta para el proveedor, escribila y se la hacemos llegar.\n\nRegla: el cambio se acepta solo si lo aprueban Compras${ls.some(needSol)?' y el solicitante':''}. Si cualquiera lo rechaza, se le pide al proveedor mantener lo pactado.`,
       lineas:ls,razon:'El agente nunca acepta un cambio en nombre del cliente: pide la decisión al comprador.'});
     ls.forEach(L=>{L.compDec={estado:'pendiente',ts:c.ts,com:c.id,rec:0,seed:SEEDING}});
   });
 }
 function consultarSolicitante(Ls,o){
   o=o||{};const out=[];
-  Object.values(groupBy(Ls.filter(L=>L.cambio),L=>L.solic.n)).forEach(ls=>{
-    const s=ls[0].solic,mat=ls.some(L=>L.cambio.tipo==='material');
+  Object.values(groupBy(uniqL(Ls).filter(L=>L.cambio),L=>L.solic.n)).forEach(ls=>{
+    const s=ls[0].solic,mat=ls.some(L=>L.cambio.tipo==='material'||(hasOps(L)&&L.cambio.opciones.some(o=>o.tipo==='material')));
     const c=comm({ts:o.ts,quien:o.quien||'agente',autor:o.autor,ag:'solicitante',dir:'out',con:'usuario',prov:ls[0].prov,contacto:ctoSol(ls[0]),canal:'Mail',
       asunto:`Cambio a validar en tu pedido · ${ls.length>1?ls.length+' líneas':'SOLPED '+ls[0].solped}`,
-      txt:o.txt||`Hola ${first(s.n)},\n\nEl proveedor propone ${ls.length>1?'cambios':'un cambio'} sobre material que pediste:\n${ls.map(L=>`• SOLPED ${L.solped} → ${L.tipo} ${L.oc}/${L.pos} (${P(L.prov).nom})\n  ${MAT[L.mat].c} ${MAT[L.mat].d} · ${num(L.cant)} ${MAT[L.mat].um} · entrega ${fd(dOff(L.off))}\n  Propuesta: ${L.cambio.campo} ${L.cambio.de} → ${L.cambio.a}`).join('\n')}\n\n${mat?'Como cambia el material, necesitamos tu validación técnica.\n':''}Respondé este mail con APRUEBO o RECHAZO y, si querés, un comentario. Si tenés una pregunta para el proveedor, escribila y se la hacemos llegar.\n\nRegla: el cambio se acepta solo si lo aprueban vos y Compras.`,
+      txt:o.txt||`Hola ${first(s.n)},\n\nEl proveedor propone ${ls.length>1?'cambios':'un cambio'} sobre material que pediste:\n${ls.map(L=>`• SOLPED ${L.solped} → ${L.tipo} ${L.oc}/${L.pos} (${P(L.prov).nom})\n  Hoy: ${MAT[L.mat].c} ${MAT[L.mat].d} · ${num(L.cant)} ${MAT[L.mat].um} · entrega ${fd(dOff(L.off))}\n${propTxt(L)}`).join('\n')}\n\n${mat?'Si elegís un material distinto, necesitamos tu validación técnica.\n':''}${askTxt(ls)} y, si querés, un comentario. Si tenés una pregunta para el proveedor, escribila y se la hacemos llegar.\n\nRegla: el cambio se acepta solo si lo aprueban vos y Compras.`,
       lineas:ls,razon:'El cambio afecta fecha, cantidad o material de lo que pidió el solicitante.'});
     ls.forEach(L=>{L.consulta={estado:'pendiente',ts:c.ts,com:c.id,campo:L.cambio.campo,rec:0,seed:SEEDING};ev(L,`Consulta enviada al solicitante ${s.n} (${c.id}).`,{quien:'agente',ag:'solicitante',ts:c.ts,noAudit:true})});
     out.push(c);
@@ -1755,8 +1789,9 @@ function applyDecision(rol,L,r,cid){
   const k=rol==='sol'?'consulta':'compDec',who=rol==='sol'?`Solicitante ${L.solic.n}`:`Comprador ${L.compr}`;
   if(!L[k])L[k]={estado:'pendiente',ts:new Date(),rec:0};
   const est=r.accion==='aprueba'?'aprobada':r.accion==='rechaza'?'rechazada':'consulta';
-  Object.assign(L[k],{estado:est,resp:r.ts||new Date(),comentario:r.comentario||''});
-  ev(L,`${who}: ${est==='aprobada'?'aprueba':est==='rechazada'?'rechaza':'pregunta sobre'} el cambio${L.cambio?' de '+L.cambio.campo.toLowerCase():''}${r.comentario?` · «${String(r.comentario).slice(0,160)}»`:''} (${cid}).`,{quien:rol==='sol'?'solicitante':'humano',who:rol==='sol'?null:L.compr,ts:r.ts,noAudit:true});
+  const op=r.opcion?String(r.opcion).trim().toUpperCase().slice(0,1):null;
+  Object.assign(L[k],{estado:est,resp:r.ts||new Date(),comentario:r.comentario||'',opcion:hasOps(L)&&op&&L.cambio.opciones.some(o=>o.k===op)?op:null});
+  ev(L,`${who}: ${est==='aprobada'?'aprueba':est==='rechazada'?'rechaza':'pregunta sobre'} el cambio${L.cambio?(hasOps(L)?(L[k].opcion?' (opción '+L[k].opcion+')':' (sin indicar opción)'):' de '+L.cambio.campo.toLowerCase()):''}${r.comentario?` · «${String(r.comentario).slice(0,160)}»`:''} (${cid}).`,{quien:rol==='sol'?'solicitante':'humano',who:rol==='sol'?null:L.compr,ts:r.ts,noAudit:true});
   if(!L.cambio)return;
   if(est==='consulta'){preguntarProveedor(L,rol,r.comentario||'',r.ts);return}
   resolverCambio(L,{ts:r.ts,ultimo:rol});
@@ -1765,18 +1800,32 @@ function resolverCambio(L,o){
   o=o||{};if(!L.cambio)return;
   const ns=needSol(L),s=L.consulta&&L.consulta.estado,cp=L.compDec&&L.compDec.estado;
   if(cp==='rechazada'||(ns&&s==='rechazada'))return rechazarCambio(L,{quien:'agente',ts:o.ts,por:cp==='rechazada'?'comprador':'solicitante'});
-  if(cp==='aprobada'&&(!ns||s==='aprobada'))return aceptarCambio(L,{quien:'agente',ts:o.ts});
+  if(cp==='aprobada'&&(!ns||s==='aprobada')){
+    if(!hasOps(L))return aceptarCambio(L,{quien:'agente',ts:o.ts});
+    const oc=L.compDec&&L.compDec.opcion,os=ns&&L.consulta?L.consulta.opcion:null;
+    const pick=!ns?oc:(oc&&os?(oc===os?oc:null):(oc||os));
+    if(pick)return aceptarCambio(L,{quien:'agente',ts:o.ts,opcion:pick});
+    const opsT=L.cambio.opciones.map(x=>`  Opción ${x.k}: ${opTxt(L,x)}`).join('\n');
+    if(oc&&os&&oc!==os){
+      comm({ts:o.ts,quien:'agente',ag:'escala',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`Elegir una alternativa · ${L.oc}/${L.pos}`,txt:`Hola ${first(L.compr)},\n\nVos elegiste la opción ${oc} y el solicitante ${L.solic.n} la opción ${os}${L.consulta.comentario?` («${L.consulta.comentario.slice(0,140)}»)`:''}:\n${opsT}\n\nPara avanzar tienen que coincidir. Respondé este mail con APRUEBO y la opción que va (por ejemplo APRUEBO ${os}). Se la confirmamos al solicitante.`,lineas:[L],razon:'Compras y el solicitante eligieron alternativas distintas.'});
+      L.compDec.estado='pendiente';L.compDec.opcion=null;
+      ev(L,`Compras eligió la opción ${oc} y el solicitante la ${os}: se pide a Compras que defina.`,{quien:'agente',ag:'escala',ts:o.ts,razon:'Las elecciones no coinciden.'});return;
+    }
+    comm({ts:o.ts,quien:'agente',ag:'escala',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`¿Qué alternativa va? · ${L.oc}/${L.pos}`,txt:`Hola ${first(L.compr)},\n\nEl cambio está aprobado pero nadie indicó qué alternativa:\n${opsT}\n\nRespondé este mail con APRUEBO ${L.cambio.opciones.map(x=>x.k).join(' o APRUEBO ')}.`,lineas:[L],razon:'Falta indicar la alternativa elegida.'});
+    L.compDec.estado='pendiente';return;
+  }
   if(!o.ultimo)return;
   const faltaComp=cp!=='aprobada',faltaSol=ns&&s!=='aprobada';
   if(faltaComp&&o.ultimo==='sol'){const c=comm({ts:o.ts,quien:'agente',ag:'escala',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`Falta tu decisión · ${L.oc}/${L.pos}`,
-      txt:`Hola ${first(L.compr)},\n\nEl solicitante ${L.solic.n} ya aprobó este cambio${L.consulta.comentario?` («${L.consulta.comentario.slice(0,160)}»)`:''}:\n${cambioLn(L)}\n\nFalta tu decisión. Respondé este mail con APRUEBO o RECHAZO.`,lineas:[L],razon:'Una de las dos partes ya aprobó: se pide la decisión pendiente.'});
+      txt:`Hola ${first(L.compr)},\n\nEl solicitante ${L.solic.n} ya aprobó este cambio${L.consulta.comentario?` («${L.consulta.comentario.slice(0,160)}»)`:''}:\n${cambioLn(L)}\n\nFalta tu decisión. ${askTxt([L])}.`,lineas:[L],razon:'Una de las dos partes ya aprobó: se pide la decisión pendiente.'});
     L.compDec=Object.assign(L.compDec||{},{estado:'pendiente',com:c.id,ts:c.ts,rec:0,seed:SEEDING})}
   if(faltaSol&&o.ultimo==='comp'){const c=comm({ts:o.ts,quien:'agente',ag:'solicitante',dir:'out',con:'usuario',prov:L.prov,contacto:ctoSol(L),canal:'Mail',asunto:`Falta tu validación · SOLPED ${L.solped}`,
-      txt:`Hola ${first(L.solic.n)},\n\nCompras ya aprobó este cambio sobre lo que pediste:\n${cambioLn(L)}\n\nFalta tu validación. Respondé este mail con APRUEBO o RECHAZO.`,lineas:[L],razon:'Una de las dos partes ya aprobó: se pide la decisión pendiente.'});
+      txt:`Hola ${first(L.solic.n)},\n\nCompras ya aprobó este cambio sobre lo que pediste:\n${cambioLn(L)}\n\nFalta tu validación. ${askTxt([L])}.`,lineas:[L],razon:'Una de las dos partes ya aprobó: se pide la decisión pendiente.'});
     L.consulta=Object.assign(L.consulta||{campo:L.cambio.campo},{estado:'pendiente',com:c.id,ts:c.ts,rec:0,seed:SEEDING})}
 }
 function aceptarCambio(L,o){
-  o=o||{};const cb=L.cambio;if(!cb)return;const Pv=P(L.prov),c=Pv.contactos[0],hum=o.quien==='humano';
+  o=o||{};let cb=L.cambio;if(!cb)return;const Pv=P(L.prov),c=Pv.contactos[0],hum=o.quien==='humano';
+  if(cb.tipo==='opciones'){const op=cb.opciones.find(x=>x.k===o.opcion)||cb.opciones[0];ev(L,`Se elige la opción ${op.k}: ${opTxt(L,op)}.`,{quien:hum?'humano':'agente',who:hum?perfil():null,ag:'escala',ts:o.ts,noAudit:hum});L.cambio=cb=Object.assign({},op,{com:cb.com,opcion:op.k})}
   ev(L,hum?`${perfil()} acepta el cambio en ${cb.campo} por intervención manual: ${cb.a}.`:`Cambio aceptado: aprobaron Compras${needSol(L)?' y el solicitante':''}. ${cb.campo}: ${cb.a}.`,hum?{quien:'humano',who:perfil()}:{quien:'agente',ag:'escala',ts:o.ts,razon:'Regla de decisión: todas las partes requeridas aprobaron.'});
   if(cb.tipo==='material'&&cb.mat!=null){L.matPrev=L.mat;L.mat=cb.mat;ev(L,`Material actualizado en la línea: ${cb.de} → ${cb.a}. Requiere modificar la posición de la OC en el ERP.`,{quien:'sistema',ts:o.ts})}
   if(cb.cant)L.cant=cb.cant;if(cb.dias)L.off+=cb.dias;if(cb.precio)L.precio=cb.precio;
@@ -1806,10 +1855,10 @@ function preguntarProveedor(L,rol,q,ts){
 function responderPregunta(L,cid){
   const q=L.pregunta;if(!q)return;const cin=getC(cid),txt=cin?cin.txt:'';L.pregunta=null;
   if(q.rol==='sol'){const c=comm({quien:'agente',ag:'solicitante',dir:'out',con:'usuario',prov:L.prov,contacto:ctoSol(L),canal:'Mail',asunto:`Respuesta del proveedor · SOLPED ${L.solped}`,
-      txt:`Hola ${first(L.solic.n)},\n\nRespuesta de ${P(L.prov).nom} a tu pregunta («${q.q.slice(0,160)}»):\n«${txt.slice(0,600)}»\n\nCambio propuesto:\n${cambioLn(L)}\n\n¿Lo aprobás? Respondé este mail con APRUEBO o RECHAZO.`,lineas:[L],razon:'Se reenvía la respuesta del proveedor a quien preguntó.'});
+      txt:`Hola ${first(L.solic.n)},\n\nRespuesta de ${P(L.prov).nom} a tu pregunta («${q.q.slice(0,160)}»):\n«${txt.slice(0,600)}»\n\nCambio propuesto:\n${cambioLn(L)}\n\n¿Lo aprobás? ${askTxt([L])}.`,lineas:[L],razon:'Se reenvía la respuesta del proveedor a quien preguntó.'});
     Object.assign(L.consulta,{estado:'pendiente',com:c.id,ts:c.ts,rec:0,seed:SEEDING})}
   else{const c=comm({quien:'agente',ag:'escala',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`Respuesta del proveedor · ${L.oc}/${L.pos}`,
-      txt:`Hola ${first(L.compr)},\n\nRespuesta de ${P(L.prov).nom} a tu pregunta («${q.q.slice(0,160)}»):\n«${txt.slice(0,600)}»\n\nCambio propuesto:\n${cambioLn(L)}\n\n¿Lo aprobás? Respondé este mail con APRUEBO o RECHAZO.`,lineas:[L],razon:'Se reenvía la respuesta del proveedor a quien preguntó.'});
+      txt:`Hola ${first(L.compr)},\n\nRespuesta de ${P(L.prov).nom} a tu pregunta («${q.q.slice(0,160)}»):\n«${txt.slice(0,600)}»\n\nCambio propuesto:\n${cambioLn(L)}\n\n¿Lo aprobás? ${askTxt([L])}.`,lineas:[L],razon:'Se reenvía la respuesta del proveedor a quien preguntó.'});
     Object.assign(L.compDec,{estado:'pendiente',com:c.id,ts:c.ts,rec:0,seed:SEEDING})}
 }
 function lineaCaida(L,cid){
@@ -1828,18 +1877,19 @@ function lineaCaida(L,cid){
 }
 /* recordatorios y escalamiento al jefe de compras */
 function checkDecisiones(){
+  if(!LEADER)return;
   const now=Date.now();let n=0;
   LINES.filter(L=>L.cambio).forEach(L=>{
     [['compDec','comp'],['consulta','sol']].forEach(([k,rol])=>{
       const d=L[k];if(!d||d.estado!=='pendiente'||d.seed||d.cerrada)return;if(rol==='sol'&&!needSol(L))return;
       const h=(now-new Date(d.ts))/3600e3;
       if(h>=CFG.td[0]&&(d.rec||0)<1){d.rec=1;n++;
-        const c=rol==='comp'?comm({quien:'agente',ag:'escala',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`Recordatorio: cambio a decidir · ${L.oc}/${L.pos}`,txt:`Hola ${first(L.compr)},\n\nSeguimos esperando tu decisión sobre:\n${cambioLn(L)}\n\nRespondé este mail con APRUEBO o RECHAZO.`,lineas:[L],razon:`Sin respuesta en ${CFG.td[0]} h.`})
-          :comm({quien:'agente',ag:'solicitante',dir:'out',con:'usuario',prov:L.prov,contacto:ctoSol(L),canal:'Mail',asunto:`Recordatorio: cambio a validar · SOLPED ${L.solped}`,txt:`Hola ${first(L.solic.n)},\n\nSeguimos esperando tu validación sobre:\n${cambioLn(L)}\n\nRespondé este mail con APRUEBO o RECHAZO.`,lineas:[L],razon:`Sin respuesta en ${CFG.td[0]} h.`});
+        const c=rol==='comp'?comm({quien:'agente',ag:'escala',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`Recordatorio: cambio a decidir · ${L.oc}/${L.pos}`,txt:`Hola ${first(L.compr)},\n\nSeguimos esperando tu decisión sobre:\n${cambioLn(L)}\n\n${askTxt([L])}.`,lineas:[L],razon:`Sin respuesta en ${CFG.td[0]} h.`})
+          :comm({quien:'agente',ag:'solicitante',dir:'out',con:'usuario',prov:L.prov,contacto:ctoSol(L),canal:'Mail',asunto:`Recordatorio: cambio a validar · SOLPED ${L.solped}`,txt:`Hola ${first(L.solic.n)},\n\nSeguimos esperando tu validación sobre:\n${cambioLn(L)}\n\n${askTxt([L])}.`,lineas:[L],razon:`Sin respuesta en ${CFG.td[0]} h.`});
         d.com=c.id}
       if(h>=CFG.td[1]&&(d.rec||0)<2){d.rec=2;n++;
         const c=comm({quien:'agente',ag:'escala',dir:'out',con:'jefe',prov:L.prov,contacto:{n:JEFE.n},canal:'Mail interno',asunto:`Decisión vencida · ${L.oc}/${L.pos}`,
-          txt:`Hola,\n\n${rol==='comp'?`El comprador ${L.compr}`:`El solicitante ${L.solic.n}`} no respondió en ${CFG.td[1]} h sobre este cambio propuesto por ${P(L.prov).nom}:\n${cambioLn(L)}\nEntrega pactada: ${fd(dOff(L.off))}.\n\nPodés decidir vos: respondé este mail con APRUEBO o RECHAZO.`,lineas:[L],razon:`Sin respuesta en ${CFG.td[1]} h: se escala al jefe de Compras.`});
+          txt:`Hola,\n\n${rol==='comp'?`El comprador ${L.compr}`:`El solicitante ${L.solic.n}`} no respondió en ${CFG.td[1]} h sobre este cambio propuesto por ${P(L.prov).nom}:\n${cambioLn(L)}\nEntrega pactada: ${fd(dOff(L.off))}.\n\nPodés decidir vos: ${askTxt([L]).replace('Respondé','respondé')}.`,lineas:[L],razon:`Sin respuesta en ${CFG.td[1]} h: se escala al jefe de Compras.`});
         L.jefe={ts:c.ts,com:c.id,rol}}
     });
   });
@@ -1853,6 +1903,7 @@ function tick(){const d=new Date();$('#clk').textContent=p2(d.getHours())+':'+p2
 $('#usr').addEventListener('change',()=>{toast('Perfil: '+perfil());if(DR)openLine(DR)});
 
 (async()=>{
+  startLock();
   SERVER=await detectServer();
   let ok=false,srv=null;
   if(SERVER){try{const r=await fetch('/api/state',{cache:'no-store'});if(r.ok){srv=await r.text();ok=loadState(srv)}}catch(e){}}

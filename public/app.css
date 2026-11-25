@@ -344,3 +344,6 @@ details p{margin:6px 0 0}
 .pill.rol{background:var(--ink);color:var(--surface)}
 .decg{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;border-top:1px solid rgba(0,0,0,.08);padding-top:8px}.decg>.sub{grid-column:1/-1}
 details.blk>summary{cursor:pointer;list-style:none}
+.lockov{position:fixed;inset:0;z-index:9999;background:rgba(0,10,30,.72);display:grid;place-items:center;padding:20px}
+.lockbox{max-width:460px;background:var(--surface);color:var(--ink);border-radius:10px;padding:24px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.lockbox h2{margin:0;font-size:20px}.lockbox p{margin:0;color:var(--mute)}
