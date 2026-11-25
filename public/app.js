@@ -1382,6 +1382,7 @@ async function processIncoming(m,c,o){
   const kind=c.con==='usuario'?'usuario':c.con==='logistica'?'logistica':(c.con==='comprador'||c.con==='jefe')?'comprador':'proveedor';
   const t0=performance.now();
   const it=o.forced||await interpret(kind,m.text,Ls);
+  if(kind==='usuario'||kind==='comprador'){const byId={};(it.lineas||[]).forEach(r=>{const p=byId[r.id];if(!p||(+r.certeza||0)>(+p.certeza||0))byId[r.id]=r});it.lineas=Object.values(byId)}
   const ms=Math.round(performance.now()-t0);
   const inb={id:'IN-'+String(seqI++).padStart(5,'0'),ts:m.ts||new Date(),recv:new Date(),extId:m.extId||null,from:m.from||'',subject:m.subject||('Re: '+(c.asunto||'')),text:m.text,ref:c.id,con:kind,prov:c.prov,lineas:c.lineas.slice(),
     origen:m.origen||'Carga manual',motor:it.motor,ms,resumen:it.resumen||'',res:it.lineas.map(r=>({id:r.id,accion:r.accion,label:resLabel(r),certeza:Math.round(r.certeza),razon:r.razon||'',dec:null,raw:r}))};
@@ -1816,12 +1817,12 @@ function resolverCambio(L,o){
   }
   if(!o.ultimo)return;
   const faltaComp=cp!=='aprobada',faltaSol=ns&&s!=='aprobada';
-  if(faltaComp&&o.ultimo==='sol'){const c=comm({ts:o.ts,quien:'agente',ag:'escala',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`Falta tu decisión · ${L.oc}/${L.pos}`,
+  if(faltaComp&&o.ultimo==='sol'&&!(L.compDec&&L.compDec.falta&&L.compDec.estado==='pendiente')){const c=comm({ts:o.ts,quien:'agente',ag:'escala',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`Falta tu decisión · ${L.oc}/${L.pos}`,
       txt:`Hola ${first(L.compr)},\n\nEl solicitante ${L.solic.n} ya aprobó este cambio${L.consulta.comentario?` («${L.consulta.comentario.slice(0,160)}»)`:''}:\n${cambioLn(L)}\n\nFalta tu decisión. ${askTxt([L])}.`,lineas:[L],razon:'Una de las dos partes ya aprobó: se pide la decisión pendiente.'});
-    L.compDec=Object.assign(L.compDec||{},{estado:'pendiente',com:c.id,ts:c.ts,rec:0,seed:SEEDING})}
-  if(faltaSol&&o.ultimo==='comp'){const c=comm({ts:o.ts,quien:'agente',ag:'solicitante',dir:'out',con:'usuario',prov:L.prov,contacto:ctoSol(L),canal:'Mail',asunto:`Falta tu validación · SOLPED ${L.solped}`,
+    L.compDec=Object.assign(L.compDec||{},{estado:'pendiente',com:c.id,ts:c.ts,rec:0,seed:SEEDING,falta:true})}
+  if(faltaSol&&o.ultimo==='comp'&&!(L.consulta&&L.consulta.falta&&L.consulta.estado==='pendiente')){const c=comm({ts:o.ts,quien:'agente',ag:'solicitante',dir:'out',con:'usuario',prov:L.prov,contacto:ctoSol(L),canal:'Mail',asunto:`Falta tu validación · SOLPED ${L.solped}`,
       txt:`Hola ${first(L.solic.n)},\n\nCompras ya aprobó este cambio sobre lo que pediste:\n${cambioLn(L)}\n\nFalta tu validación. ${askTxt([L])}.`,lineas:[L],razon:'Una de las dos partes ya aprobó: se pide la decisión pendiente.'});
-    L.consulta=Object.assign(L.consulta||{campo:L.cambio.campo},{estado:'pendiente',com:c.id,ts:c.ts,rec:0,seed:SEEDING})}
+    L.consulta=Object.assign(L.consulta||{campo:L.cambio.campo},{estado:'pendiente',com:c.id,ts:c.ts,rec:0,seed:SEEDING,falta:true})}
 }
 function aceptarCambio(L,o){
   o=o||{};let cb=L.cambio;if(!cb)return;const Pv=P(L.prov),c=Pv.contactos[0],hum=o.quien==='humano';
