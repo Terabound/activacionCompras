@@ -1,0 +1,24 @@
+import { fail, json } from '@/lib/http';
+
+export async function POST(req: Request) {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return fail('Falta ANTHROPIC_API_KEY en el servidor', 500, 'config');
+  const b = await req.json().catch(() => null);
+  if (!b || typeof b.prompt !== 'string' || b.prompt.length > 60000) return fail('Pedido inválido', 400, 'bad_request');
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-5',
+      max_tokens: 2000,
+      system: 'Respondé únicamente con un objeto JSON válido, sin texto antes ni después y sin bloques de código.',
+      messages: [{ role: 'user', content: b.prompt }],
+    }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) return fail(`Anthropic: ${j?.error?.message || r.statusText}`, 502, 'anthropic');
+  const text: string = (j.content || []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('');
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) return fail('La respuesta del modelo no es JSON', 502, 'parse');
+  try { return json({ json: JSON.parse(m[0]), model: j.model }); } catch { return fail('La respuesta del modelo no es JSON válido', 502, 'parse'); }
+}
