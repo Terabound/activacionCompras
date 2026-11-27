@@ -347,3 +347,12 @@ details.blk>summary{cursor:pointer;list-style:none}
 .lockov{position:fixed;inset:0;z-index:9999;background:rgba(0,10,30,.72);display:grid;place-items:center;padding:20px}
 .lockbox{max-width:460px;background:var(--surface);color:var(--ink);border-radius:10px;padding:24px;display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
 .lockbox h2{margin:0;font-size:20px}.lockbox p{margin:0;color:var(--mute)}
+#scnbtn[hidden]{display:none!important}
+.pager{display:none!important}
+/* cabecera compacta: título más chico y aclaración a todo el ancho */
+.hero{padding-block:18px 14px!important}
+.hero-in{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.hero h1{font-size:clamp(26px,3vw,38px)!important}
+.hero .cap{margin-top:8px;width:auto;max-width:none;padding:0;font-size:13px;line-height:1.45;background:none;border:0;-webkit-backdrop-filter:none;backdrop-filter:none;opacity:.85}
+.hero-r:not(:has(> :not([hidden]):not(.pager))){display:none}
+.hero-in:not(:has(.hero-r > :not([hidden]):not(.pager))){grid-template-columns:minmax(0,1fr)}

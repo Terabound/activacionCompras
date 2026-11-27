@@ -80,7 +80,7 @@ const AVI={agente:'IA',proveedor:'PV',humano:'US',sistema:'SI',logistica:'LG',so
 const RES_LINEA=['Sin novedad','Confirma','Cambia fecha','Cambia cantidad','Propone otro material','Material listo','Responde más tarde'];
 
 const CFG={
-  t:[24,48,72,96],td:[24,48],
+  t:[24,48,72,96],td:[24,48],showScn:false,
   agentes:[
    {id:'contacto',n:'Agente de contacto',d:'Agrupa todas las líneas pendientes de un mismo proveedor y envía un solo mail con el detalle de cada posición.',modo:'auto',umbral:90,canales:['Mail']},
    {id:'interprete',n:'Agente de interpretación',d:'Lee cada respuesta que llega a la bandeja (proveedor, solicitante o logística), la interpreta línea por línea y asigna un nivel de certeza. Por debajo del umbral, la manda a revisión.',modo:'auto',umbral:85,canales:['Bandeja de entrada','Claude']},
@@ -414,7 +414,7 @@ const tsTxt=x=>x.sim?esc(x.sim):fdt(x.ts);
 function renderAll(){
   renderTabs();
   ({tablero:rTablero,porprov:rPorProv,bandeja:rBandeja,solicitantes:rSolic,lineas:rLineas,comms:rComms,proveedores:rProv,solped:rSolped,alertas:rAlertas,auditoria:rAudit,retiros:rRetiros,ingesta:rIngesta,agentes:rAgentes})[cur]($('#v-'+cur));
-  if(SC.on)rSide();renderIntSt();save();
+  applyScn();if(SC.on)rSide();renderIntSt();save();
 }
 function kpiStrip(k){
   return `<div class="kpis">
@@ -820,8 +820,8 @@ function rIngesta(el){
   const im=IMPORTS.slice().sort((a,b)=>b.ts-a.ts);
   const nL=LINES.length,nC=COMMS.length,nR=RETIROS.length;
   el.innerHTML=`<div class="blk dbblk"><div class="blk-h"><h3>Base de datos ${nL?'<span class="pill p-ac">Con datos</span>':'<span class="pill p-mu">Vacía</span>'}</h3><span class="s">${num(nL)} líneas · ${num(nC)} comunicaciones · ${num(nR)} retiros · ${num(IMPORTS.length)} ingestas</span></div>
-   <div class="dbrow"><p>Vaciá la base para empezar la ingesta desde cero, o cargá el juego de datos ficticios del prototipo.</p>
-    <div class="dbbtns"><button class="go dbdel" id="dbBorrar"${nL||nC||nR||IMPORTS.length?'':' disabled'}>Borrar base</button><button class="go pri" id="dbDemo">Cargar datos ficticios</button></div></div></div>
+   <div class="dbrow"><p>Vaciá la base para empezar la ingesta desde cero, o cargá el juego de datos de ejemplo.</p>
+    <label class="chk" style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="optScn"${CFG.showScn?' checked':''}> Mostrar «Escenarios de agentes» (modo demostración)</label><div class="dbbtns"><button class="go dbdel" id="dbBorrar"${nL||nC||nR||IMPORTS.length?'':' disabled'}>Borrar base</button><button class="go pri" id="dbDemo">Cargar datos ficticios</button></div></div></div>
   <div class="three">
    <div class="card"><h3>API del ERP <span class="pill p-ok">Conectada</span></h3><p>OC, contratos y SOLPED de SAP en línea. Sincroniza cada 15 minutos y ante cada liberación de OC.</p>
      <div class="sub">Última sincronización: ${(()=>{const a=im.find(x=>x.orig==='API');return a?fdt(a.ts):'sin registros'})()}</div><div class="row"><button class="go pri" id="syncApi">Sincronizar ahora</button></div></div>
@@ -846,6 +846,7 @@ function rIngesta(el){
    <div class="tw"><table><thead><tr><th>Fecha</th><th>Origen</th><th>Detalle</th><th class="n">Líneas</th><th>Resultado</th></tr></thead><tbody>
    ${im.map(x=>`<tr><td class="code">${fdt(x.ts)}</td><td>${x.orig}</td><td>${esc(x.det)}</td><td class="n">${x.n}</td><td>${x.ok?'<span class="pill p-ok">OK</span>':'<span class="pill p-er">Con errores</span>'}</td></tr>`).join('')}
    </tbody></table></div></div>`;
+  $('#optScn').onchange=e=>{CFG.showScn=e.target.checked;audit({actor:'humano',who:perfil(),accion:`Escenarios de agentes: ${CFG.showScn?'visibles':'ocultos'}`,resultado:'Registrada'});toast(CFG.showScn?'Escenarios de agentes visibles':'Escenarios de agentes ocultos');renderAll()};
   armConfirm($('#dbBorrar'),'¿Confirmar? Se borra todo',()=>{dbReset();dbSave('vacia');audit({actor:'humano',who:perfil(),accion:'Base vaciada para una nueva ingesta',resultado:'Registrada'});toast('Base vacía: lista para una nueva ingesta');renderAll()});
   armConfirm($('#dbDemo'),nL?'¿Confirmar? Reemplaza lo actual':null,()=>{dbReset();init();dbSave('demo');toast(LINES.length+' líneas de datos ficticios cargadas');renderAll()});
   $('#syncApi').addEventListener('click',()=>{const Ls=addLines('API',2,{dif:true}),nd=Ls.filter(l=>l.estado==='retenida').length;IMPORTS.push({ts:new Date(),orig:'API',det:'Sincronización ERP · OC y contratos'+(nd?` · ${nd} con diferencia SOLPED / OC (retenida)`:''),n:Ls.length,ok:true});toast(`${Ls.length} líneas nuevas desde el ERP${nd?` · ${nd} con diferencia SOLPED / OC: se consultó al solicitante`:''}`);renderAll()});
@@ -1151,6 +1152,7 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('[data-scn]');if(b){scStart(b.dataset.scn);return}
   const h=e.target.closest('[data-hopt]');if(h){const D=scDefs()[SC.k];D.steps[SC.i].human[+h.dataset.hopt].run(SC.Ls);SC.waiting=false;SC.i++;renderAll();openLine(SC.Ls[0].id)}
 });
+function applyScn(){const b=$('#scnbtn');if(!b)return;b.hidden=!CFG.showScn;if(!CFG.showScn&&SC.on){SC.on=false;$('#side').hidden=true;$('#grid').classList.remove('side-on');b.setAttribute('aria-pressed',false);b.textContent='Escenarios de agentes ▸'}}
 $('#scnbtn').addEventListener('click',()=>{SC.on=!SC.on;$('#side').hidden=!SC.on;$('#grid').classList.toggle('side-on',SC.on);$('#scnbtn').setAttribute('aria-pressed',SC.on);$('#scnbtn').textContent=SC.on?'Escenarios de agentes ◂':'Escenarios de agentes ▸';if(SC.on)rSide()});
 
 /* ---------- integraciones: correo saliente, bandeja de entrada, Claude ---------- */
@@ -1588,7 +1590,7 @@ function loadState(raw){
   (st.MATX||[]).forEach(m=>MAT.push(m));
   if(dd)LINES.forEach(L=>{L.off-=dd;L.sol.off-=dd});
   LINES.forEach(L=>{const s=SOLIC.find(x=>x.n===L.solic.n);if(s)L.solic=s});
-  if(st.CFG){CFG.t=st.CFG.t||CFG.t;CFG.td=st.CFG.td||CFG.td;(st.CFG.agentes||[]).forEach(a=>{const b=CFG.agentes.find(x=>x.id===a.id);if(b){b.modo=a.modo;if(a.umbral!=null)b.umbral=a.umbral}})}
+  if(st.CFG){CFG.t=st.CFG.t||CFG.t;CFG.td=st.CFG.td||CFG.td;CFG.showScn=!!st.CFG.showScn;(st.CFG.agentes||[]).forEach(a=>{const b=CFG.agentes.find(x=>x.id===a.id);if(b){b.modo=a.modo;if(a.umbral!=null)b.umbral=a.umbral}})}
   if(st.MCFG){const k=st.MCFG;Object.assign(MCFG,{lastErr:null,from:k.from||MCFG.from,replyTo:k.replyTo||'',defMail:k.defMail||MCFG.defMail,auto:k.auto!==false,poll:k.poll||1,lastCheck:k.lastCheck||null});
     }
   if(st.PROVM)st.PROVM.forEach((ms,i)=>ms.forEach((m,j)=>{if(PROV[i]&&PROV[i].contactos[j]&&m)PROV[i].contactos[j].mail=m}));
@@ -1631,7 +1633,7 @@ function loadState(raw){
   (st.MATX||[]).forEach(m=>MAT.push(m));
   if(dd)LINES.forEach(L=>{L.off-=dd;L.sol.off-=dd});
   LINES.forEach(L=>{const s=SOLIC.find(x=>x.n===L.solic.n);if(s)L.solic=s});
-  if(st.CFG){CFG.t=st.CFG.t||CFG.t;CFG.td=st.CFG.td||CFG.td;(st.CFG.agentes||[]).forEach(a=>{const b=CFG.agentes.find(x=>x.id===a.id);if(b){b.modo=a.modo;if(a.umbral!=null)b.umbral=a.umbral}})}
+  if(st.CFG){CFG.t=st.CFG.t||CFG.t;CFG.td=st.CFG.td||CFG.td;CFG.showScn=!!st.CFG.showScn;(st.CFG.agentes||[]).forEach(a=>{const b=CFG.agentes.find(x=>x.id===a.id);if(b){b.modo=a.modo;if(a.umbral!=null)b.umbral=a.umbral}})}
   if(st.MCFG){const k=st.MCFG;Object.assign(MCFG,{lastErr:null,from:k.from||MCFG.from,replyTo:k.replyTo||'',defMail:k.defMail||MCFG.defMail,auto:k.auto!==false,poll:k.poll||2,query:(k.query&&!/newer_than:7d$|-in:sent/.test(k.query))?k.query:MCFG.query,lastCheck:k.lastCheck||null});
     if(k.send&&k.send.tool)MCFG.send.tool=k.send.tool;if(k.inb){if(k.inb.search)MCFG.inb.search=k.inb.search;if(k.inb.get)MCFG.inb.get=k.inb.get}}
   if(st.PROVM)st.PROVM.forEach((ms,i)=>ms.forEach((m,j)=>{if(PROV[i]&&PROV[i].contactos[j]&&m)PROV[i].contactos[j].mail=m}));
