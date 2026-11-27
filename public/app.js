@@ -66,9 +66,10 @@ const EST={
  lista:{l:'Lista para retiro',c:'p-ok',col:'var(--ok)'},
  retiro:{l:'Retiro coordinado',c:'p-ac',col:'var(--accS)'},
  caida:{l:'Caída · no entrega',c:'p-er',col:'#7A1209'},
+ retenida:{l:'Retenida · SOLPED ≠ OC',c:'p-wn',col:'var(--wn)'},
  cerrada:{l:'Cerrada',c:'p-mu',col:'var(--line)'}
 };
-const EST_ORD=['recibida','gestion','sinresp','cambio','escalada','confirmada','lista','retiro','caida','cerrada'];
+const EST_ORD=['retenida','recibida','gestion','sinresp','cambio','escalada','confirmada','lista','retiro','caida','cerrada'];
 const PROB=['sinresp','cambio','escalada','caida'];
 const TRAMITE=['gestion','sinresp','cambio','escalada'];
 const PEND_CONF=['recibida','gestion','sinresp','cambio','escalada'];
@@ -186,7 +187,7 @@ const resMap=(Ls,f)=>Object.fromEntries(Ls.map(L=>[L.id,f(L)]));
 function sendContact(Ls,o){
   o=o||{};const Pv=P(Ls[0].prov),cto=o.contacto||Pv.contactos[0];
   Ls.forEach(L=>{if(L.estado==='recibida'){ev(L,L.diff&&diffs(L).length?'Diferencia SOLPED / OC: '+diffTxt(L).join('; '):'Cruce SOLPED / OC sin diferencias.',{quien:'agente',canal:'Control SOLPED',sim:o.sim});L.estado='gestion';L.contactAt=new Date()}});
-  return comm({quien:o.quien||'agente',autor:o.autor,dir:'out',con:'proveedor',prov:Ls[0].prov,contacto:cto,canal:o.canal||Pv.canal,asunto:`Confirmación de entrega · ${Ls.length} posición${Ls.length>1?'es':''}`,txt:o.txt||msgContacto(Ls,cto),lineas:Ls,sim:o.sim});
+  return comm({quien:o.quien||'agente',autor:o.autor,dir:'out',con:'proveedor',prov:Ls[0].prov,contacto:cto,canal:o.canal||Pv.canal,asunto:`Confirmación de entrega · ${Ls.length} ${Ls.length>1?'posiciones':'posición'}`,txt:o.txt||msgContacto(Ls,cto),lineas:Ls,sim:o.sim});
 }
 
 /* ---------- semilla ---------- */
@@ -213,7 +214,7 @@ function seedGroup(Ls){
   Ls.forEach(L=>ev(L,L.diff?'Diferencia SOLPED / OC: '+diffTxt(L).join('; '):'Cruce SOLPED / OC sin diferencias.',{quien:'agente',canal:'Control SOLPED',ts:hAgo(h+0.5)}));
   const dl=Ls.filter(L=>L.diff);
   if(dl.length)Object.values(groupBy(dl,L=>L.solic.n)).forEach(ls=>{comm({quien:'agente',dir:'out',con:'usuario',prov:ip,contacto:{n:ls[0].solic.n,a:ls[0].solic.a},canal:'Mail',asunto:'Diferencias entre tu SOLPED y la compra',txt:`Hola ${ls[0].solic.n}, lo comprado difiere de lo que pediste:\n${ls.map(L=>`• SOLPED ${L.solped} → ${L.oc}/${L.pos}: ${diffTxt(L).join('; ')}`).join('\n')}`,lineas:ls,ts:hAgo(h+0.4)});ls.forEach(L=>INFORMED.add(L.id))});
-  comm({ts:hAgo(h),quien:'agente',dir:'out',con:'proveedor',prov:ip,contacto:c,canal:Pv.canal,asunto:`Confirmación de entrega · ${Ls.length} posición${Ls.length>1?'es':''}`,txt:msgContacto(Ls),lineas:Ls});
+  comm({ts:hAgo(h),quien:'agente',dir:'out',con:'proveedor',prov:ip,contacto:c,canal:Pv.canal,asunto:`Confirmación de entrega · ${Ls.length} ${Ls.length>1?'posiciones':'posición'}`,txt:msgContacto(Ls),lineas:Ls});
   const sr=Ls.filter(L=>['sinresp','escalada'].includes(L.estado));
   if(sr.length){
     comm({ts:hAgo(h-CFG.t[0]),quien:'agente',dir:'out',con:'proveedor',prov:ip,contacto:c,canal:Pv.canal,asunto:'Recordatorio',txt:msgRecord(sr),lineas:sr});
@@ -329,6 +330,7 @@ function alerts(){
     const pv=P(L.prov).nom;
     if(L.estado==='escalada')out.push({id:'esc-'+L.id,sev:'Crítica',c:'p-er',tipo:'Escalada al comprador',L,det:`${pv} sin respuesta hace ${L.sinRespH} h`,ts:lastTs(L)});
     if(L.estado==='sinresp')out.push({id:'sr-'+L.id,sev:L.sinRespH>=CFG.t[2]?'Crítica':'Alta',c:L.sinRespH>=CFG.t[2]?'p-er':'p-wn',tipo:'Proveedor sin respuesta',L,det:`${L.sinRespH} h desde el primer contacto`,ts:lastTs(L)});
+    if(L.estado==='retenida')out.push({id:'ret-'+L.id+'-'+(L.valid?L.valid.estado:''),sev:L.valid&&L.valid.estado==='rechazada'?'Crítica':'Alta',c:L.valid&&L.valid.estado==='rechazada'?'p-er':'p-wn',tipo:'Diferencia SOLPED / OC · línea retenida',L,det:`${diffTxt(L).join('; ')} · solicitante ${L.solic.n}: ${L.valid?({pendiente:'esperando confirmación',rechazada:'no acepta lo comprado',consulta:'consultó a Compras'})[L.valid.estado]||L.valid.estado:'sin consultar'}`,ts:L.valid?new Date(L.valid.ts):lastTs(L)});
     if(L.estado==='caida')out.push({id:'cai-'+L.id,sev:'Crítica',c:'p-er',tipo:'Proveedor no entrega',L,det:`${pv} desistió de la entrega${L.caida&&L.caida.motivo?': «'+L.caida.motivo.slice(0,90)+'»':''}. Hay que reasignar la compra.`,ts:L.caida?new Date(L.caida.ts):lastTs(L)});
     if(L.estado==='cambio'&&L.cambio)out.push({id:'cb-'+L.id,sev:'Alta',c:'p-wn',tipo:'Cambio de condiciones',L,det:`${L.cambio.campo}: ${L.cambio.de} → ${L.cambio.a}`,ts:lastTs(L)});
     if(L.diff&&diffs(L).length&&!INFORMED.has(L.id)&&L.estado!=='cerrada')out.push({id:'dif-'+L.id,sev:'Media',c:'p-ac',tipo:'Diferencia SOLPED / OC',L,det:diffTxt(L).join('; '),ts:L.hist[0].ts});
@@ -846,8 +848,8 @@ function rIngesta(el){
    </tbody></table></div></div>`;
   armConfirm($('#dbBorrar'),'¿Confirmar? Se borra todo',()=>{dbReset();dbSave('vacia');audit({actor:'humano',who:perfil(),accion:'Base vaciada para una nueva ingesta',resultado:'Registrada'});toast('Base vacía: lista para una nueva ingesta');renderAll()});
   armConfirm($('#dbDemo'),nL?'¿Confirmar? Reemplaza lo actual':null,()=>{dbReset();init();dbSave('demo');toast(LINES.length+' líneas de datos ficticios cargadas');renderAll()});
-  $('#syncApi').addEventListener('click',()=>{const n=addLines('API',2);IMPORTS.push({ts:new Date(),orig:'API',det:'Sincronización ERP · OC y contratos',n,ok:true});toast(n+' líneas nuevas desde el ERP');renderAll()});
-  $('#fileDemo').addEventListener('click',()=>{const n=addLines('Interfaz',3);IMPORTS.push({ts:new Date(),orig:'Interfaz',det:`Archivo ordenes_${iso(HOY).replace(/-/g,'')}.csv (ejemplo)`,n,ok:true});toast(n+' líneas importadas');renderAll()});
+  $('#syncApi').addEventListener('click',()=>{const Ls=addLines('API',2,{dif:true}),nd=Ls.filter(l=>l.estado==='retenida').length;IMPORTS.push({ts:new Date(),orig:'API',det:'Sincronización ERP · OC y contratos'+(nd?` · ${nd} con diferencia SOLPED / OC (retenida)`:''),n:Ls.length,ok:true});toast(`${Ls.length} líneas nuevas desde el ERP${nd?` · ${nd} con diferencia SOLPED / OC: se consultó al solicitante`:''}`);renderAll()});
+  $('#fileDemo').addEventListener('click',()=>{const Ls=addLines('Interfaz',3);IMPORTS.push({ts:new Date(),orig:'Interfaz',det:`Archivo ordenes_${iso(HOY).replace(/-/g,'')}.csv (ejemplo)`,n:Ls.length,ok:true});toast(Ls.length+' líneas importadas');renderAll()});
   $('#fileIn').addEventListener('change',ev2=>{
     const f=ev2.target.files[0];if(!f)return;const rd=new FileReader();
     rd.onload=()=>{const rows=String(rd.result).split(/\r?\n/).filter(r=>r.trim()).slice(1);let ok=0,bad=0;
@@ -880,7 +882,18 @@ function dbReset(){
 }
 function dbSave(m){try{localStorage.setItem('ac_db',m)}catch(e){}}
 function dbMode(){try{return localStorage.getItem('ac_db')}catch(e){return null}}
-function addLines(orig,n){const oc='4500'+String(seqOC++).padStart(6,'0'),pv=(seqOC*3)%8;for(let i=0;i<n;i++){const k=seqOC+i;pushLine({oc,pos:10*(i+1),tipo:'OC',prov:pv,mat:(k*5)%12,cant:[10,50,200,6][k%4],off:4+(k%9),origen:orig})}return n}
+function addLines(orig,n,o){o=o||{};const oc='4500'+String(seqOC++).padStart(6,'0'),pv=(seqOC*3)%8,Ls=[];
+  for(let i=0;i<n;i++){const k=seqOC+i;Ls.push(pushLine({oc,pos:10*(i+1),tipo:'OC',prov:pv,mat:(k*5)%12,cant:[10,50,200,6][k%4],off:4+(k%9),origen:orig}))}
+  if(o.dif){const L=Ls[0],t=seqOC%3;
+    if(t===0)L.sol.cant=Math.round(L.cant*1.25)||L.cant+1;else if(t===1)L.sol.off=L.off-4;else L.sol.precio=+(L.precio*0.9).toFixed(2);L.diff=true}
+  controlIngesta(Ls);return Ls}
+function controlIngesta(Ls){
+  const dif=Ls.filter(L=>L.diff&&diffs(L).length);
+  Ls.forEach(L=>ev(L,dif.includes(L)?'Diferencia SOLPED / OC al ingresar: '+diffTxt(L).join('; ')+'. La gestión queda retenida hasta que el solicitante confirme.':'Cruce SOLPED / OC al ingresar: sin diferencias.',{quien:'agente',ag:'control',razon:'Comparación automática de la OC contra la SOLPED en cada ingesta.'}));
+  dif.forEach(L=>{L.estado='retenida'});
+  if(dif.length)validarDiferencias(dif);
+  return dif;
+}
 
 function rAgentes(el){
   el.innerHTML=`<div class="cards">${CFG.agentes.map((a,i)=>{const s=agStats(a.id);return `<div class="card"><h3>${esc(a.n)}</h3><p>${esc(a.d)}</p>
@@ -969,6 +982,7 @@ function openLine(id){
   const Pv=P(L.prov),M=MAT[L.mat],ds=diffs(L),c=Pv.contactos[0];
   const otras=LINES.filter(l=>l.prov===L.prov&&l.id!==L.id&&ACTIVAS.includes(l.estado));
   const acts=[];
+  if(L.estado==='retenida'){acts.push(['liberar','Intervención manual: liberar la línea','hu']);if(!L.valid||L.valid.estado!=='pendiente')acts.push(['revalidar','Volver a consultar al solicitante',''])}
   if(L.estado==='recibida')acts.push(['start',`Iniciar gestión${LINES.filter(l=>l.prov===L.prov&&l.estado==='recibida').length>1?' (agrupa '+LINES.filter(l=>l.prov===L.prov&&l.estado==='recibida').length+' líneas)':''}`,'pri']);
   if(ACTIVAS.includes(L.estado)){acts.push(['msg','Mensaje agrupado','']);acts.push(['call','Registrar llamado','hu'])}
   if(ESPERA.includes(L.estado))acts.push(['remind','Recordatorio agrupado','']);
@@ -993,6 +1007,7 @@ function openLine(id){
       <div class="decg"><div><span class="lbl">Compras · ${esc(L.compr)}</span> ${decPillO(L.compDec)}${L.compDec&&L.compDec.comentario?`<div class="sub">«${esc(L.compDec.comentario.slice(0,140))}»</div>`:''}</div>
         <div><span class="lbl">Solicitante · ${esc(L.solic.n)}</span> ${needSol(L)?decPillO(L.consulta):'<span class="pill p-mu">No aplica (cambio comercial)</span>'}${L.consulta&&L.consulta.comentario?`<div class="sub">«${esc(L.consulta.comentario.slice(0,140))}»</div>`:''}</div>
         <div class="sub">Regla: se acepta solo si ${needSol(L)?'aprueban los dos':'aprueba Compras'}; un rechazo prevalece. Todo se resuelve por mail.${L.pregunta?` Hay una pregunta abierta al proveedor (${L.pregunta.com}).`:''}</div></div></div>`:''}
+    ${L.estado==='retenida'?`<div class="alertbox wn"><div><b>Gestión retenida: lo comprado difiere de la SOLPED.</b> ${esc(diffTxt(L).join('; '))}.<br>Solicitante ${esc(L.solic.n)}: ${L.valid?({pendiente:'se le pidió por mail que confirme si se avanza',rechazada:'no acepta lo comprado; se avisó a Compras',consulta:'consultó; se reenvió a Compras',aprobada:'confirmó'})[L.valid.estado]:'sin consultar'}${L.valid&&L.valid.comentario?` · «${esc(L.valid.comentario.slice(0,160))}»`:''}. No se contacta al proveedor hasta que confirme.</div></div>`:''}
     ${L.estado==='caida'?`<div class="alertbox er"><div><b>${esc(Pv.nom)} no va a entregar esta línea.</b>${L.caida&&L.caida.motivo?` «${esc(L.caida.motivo.slice(0,220))}»`:''}<br>La línea quedó caída y el proveedor marcado como conflictivo. Se avisó por mail a Compras (${esc(L.compr)}) y al solicitante (${esc(L.solic.n)}) para reasignar la compra.</div></div>`:''}
     ${['sinresp','escalada'].includes(L.estado)?`<div class="alertbox wn"><div><b>Sin respuesta hace ${L.sinRespH} h.</b> ${L.estado==='escalada'?'Escalado al comprador. Proveedor marcado como conflictivo.':'Próximo paso: '+(L.sinRespH>=CFG.t[2]?'escalamiento al comprador':'llamado telefónico')+'.'}</div></div>`:''}
     ${otras.length?`<div class="alertbox wn" style="background:var(--accC)"><div><b>${esc(Pv.nom)} tiene ${otras.length} línea(s) más pendientes.</b> Los mensajes y llamados de esta ficha las incluyen para contactar al proveedor una sola vez. <button class="lk" data-gopv="${L.prov}" style="font-family:inherit">Ver gestión por proveedor</button></div></div>`:''}
@@ -1042,6 +1057,8 @@ document.addEventListener('click',e=>{
   const pend=LINES.filter(l=>l.prov===ip&&ACTIVAS.includes(l.estado));
   if(b.dataset.act.startsWith('acc:')){aceptarCambio(L,{quien:'humano',opcion:b.dataset.act.slice(4)});toast('Opción '+b.dataset.act.slice(4)+' aceptada: se avisó por mail a todas las partes');renderAll();openLine(L.id);return}
   switch(b.dataset.act){
+   case 'liberar':L.estado='recibida';if(L.valid)L.valid.cerrada=true;ev(L,`${perfil()} libera la línea retenida por diferencia SOLPED / OC.`,{quien:'humano',who:perfil()});toast('Línea liberada: ya se puede gestionar');break;
+   case 'revalidar':validarDiferencias([L]);toast('Consulta enviada a '+L.solic.n);break;
    case 'start':{const rc=LINES.filter(l=>l.prov===ip&&l.estado==='recibida');const cm=sendContact(rc);toast(rc.length>1?`${cm.id}: el agente agrupó ${rc.length} líneas en un solo mensaje`:`${cm.id}: el agente contactó a ${c.n}`);break}
    case 'msg':openComposer(ip,pend.map(l=>l.id),'msg',L.id);return;
    case 'call':openComposer(ip,pend.map(l=>l.id),'call',L.id);return;
@@ -1054,7 +1071,7 @@ document.addEventListener('click',e=>{
    case 'esc':L.estado='escalada';L.sinRespH=L.sinRespH||CFG.t[3];comm({quien:'humano',autor:perfil(),dir:'out',con:'comprador',prov:ip,contacto:{n:L.compr},canal:'Mail interno',asunto:'Escalamiento manual',txt:`Escalo la ${L.oc}/${L.pos} de ${Pv.nom}: no logramos confirmación.`,lineas:[L]});toast('Escalado al comprador');break;
    case 'acc':aceptarCambio(L,{quien:'humano'});toast('Cambio aceptado: se avisó por mail a todas las partes');break;
    case 'rej':rechazarCambio(L,{quien:'humano',por:'manual'});toast('Cambio rechazado: se avisó por mail a todas las partes');break;
-   case 'ready':{const cf=LINES.filter(l=>l.prov===ip&&l.estado==='confirmada');const cm=comm({quien:'agente',ag:'seguimiento',dir:'out',con:'proveedor',prov:ip,contacto:c,canal:'Mail',asunto:`Consulta de material listo para retiro · ${cf.length} posición${cf.length>1?'es':''}`,txt:msgListo(cf),lineas:cf});cf.forEach(l=>ev(l,`Consulta de material listo enviada (${cm.id}). Se espera la respuesta del proveedor.`,{quien:'agente',ag:'seguimiento',noAudit:true}));toast(`${cm.id}: consulta enviada a ${c.n} por ${cf.length} línea(s)`);break}
+   case 'ready':{const cf=LINES.filter(l=>l.prov===ip&&l.estado==='confirmada');const cm=comm({quien:'agente',ag:'seguimiento',dir:'out',con:'proveedor',prov:ip,contacto:c,canal:'Mail',asunto:`Consulta de material listo para retiro · ${cf.length} ${cf.length>1?'posiciones':'posición'}`,txt:msgListo(cf),lineas:cf});cf.forEach(l=>ev(l,`Consulta de material listo enviada (${cm.id}). Se espera la respuesta del proveedor.`,{quien:'agente',ag:'seguimiento',noAudit:true}));toast(`${cm.id}: consulta enviada a ${c.n} por ${cf.length} línea(s)`);break}
    case 'pick':{const ls=LINES.filter(l=>l.prov===ip&&l.estado==='lista');const rs=pedirRetiro(ls);toast(`Retiro ${rs[0].id} solicitado con ${ls.length} línea(s)`);break}
    case 'done':{const r=RETIROS.find(x=>x.id===L.retiro);const ls=r?r.lineas.map(getL).filter(Boolean):[L];if(r)r.estado='Realizado';ls.forEach(l=>l.estado='cerrada');comm({quien:'logistica',dir:'in',con:'logistica',prov:ip,contacto:{n:'Operador logístico'},canal:'API logística',txt:`Retiro ${L.retiro||''} realizado.`,lineas:ls});toast('Retiro realizado');break}
   }
@@ -1412,7 +1429,7 @@ function afterApply(chg,cons){
 }
 function applyInterp(kind,L,r,cid,chg,cons){
   const M=MAT[L.mat];
-  if(kind==='usuario')return applyDecision('sol',L,r,cid);
+  if(kind==='usuario'){if(L.estado==='retenida'&&L.valid&&!L.valid.cerrada)return applyValidacion(L,r,cid);return applyDecision('sol',L,r,cid)}
   if(kind==='comprador'){const cc=getC(cid),jf=cc&&cc.con==='jefe';return applyDecision(jf&&L.jefe?L.jefe.rol:'comp',L,jf?Object.assign({},r,{comentario:'Decidió el jefe de Compras. '+(r.comentario||'')}):r,cid)}
   if(kind==='logistica'){const R=RETIROS.find(x=>x.id===L.retiro);if(!R)return;if(r.accion==='retiro_confirmado'&&R.estado==='Solicitado'){R.estado='Confirmado';ev(L,`Logística confirma el retiro ${R.id} (${cid}).`,{quien:'agente',ag:'logistica',noAudit:true})}
     if(r.accion==='retiro_realizado'){R.estado='Realizado';L.estado='cerrada';ev(L,`Logística informa retiro ${R.id} realizado (${cid}).`,{quien:'agente',ag:'logistica',noAudit:true})}return}
@@ -1876,10 +1893,46 @@ function lineaCaida(L,cid){
   comm({quien:'agente',ag:'escala',dir:'out',con:'proveedor',prov:L.prov,contacto:Pv.contactos[0],canal:'Mail',asunto:`Registramos la no entrega · ${L.oc}/${L.pos}`,
     txt:`Hola ${first(Pv.contactos[0].n)},\n\nTomamos nota de que no van a entregar la ${L.oc}/${L.pos} (${M.d}, ${num(L.cant)} ${M.um}, entrega pactada ${fd(dOff(L.off))}). Queda registrado como incumplimiento de la orden de compra y se informó a Compras.\n\nSi pueden ofrecer otra fecha o una alternativa, respondan este mail.`,lineas:[L],razon:'Se deja constancia formal del incumplimiento ante el proveedor.'});
 }
+/* diferencias SOLPED / OC al ingresar: el solicitante confirma si se avanza */
+function difLn(L){return `• SOLPED ${L.solped} → ${L.tipo} ${L.oc}/${L.pos} (${P(L.prov).nom}) · ${MAT[L.mat].c} ${MAT[L.mat].d}\n${diffs(L).map(d=>`  ${d.campo}: pediste ${d.s} · se compró ${d.o} (${d.dif})`).join('\n')}`}
+function validarDiferencias(Ls,o){
+  o=o||{};
+  Object.values(groupBy(uniqL(Ls),L=>L.solic.n)).forEach(ls=>{
+    const s=ls[0].solic;
+    const c=comm({ts:o.ts,quien:'agente',ag:'control',dir:'out',con:'usuario',prov:ls[0].prov,contacto:ctoSol(ls[0]),canal:'Mail',
+      asunto:`Lo comprado difiere de tu pedido · ${ls.length>1?ls.length+' líneas':'SOLPED '+ls[0].solped}`,
+      txt:`Hola ${first(s.n)},\n\nIngresó desde el ERP una compra asociada a tu pedido, pero lo comprado no coincide con lo que pediste:\n${ls.map(difLn).join('\n')}\n\nAntes de coordinar la entrega con el proveedor necesitamos que confirmes si avanzamos con lo comprado.\nRespondé este mail con APRUEBO para avanzar o RECHAZO para que Compras lo revise. Si tenés una duda, escribila y se la pasamos a Compras.`,
+      lineas:ls,razon:'Diferencia entre la SOLPED y la OC detectada en la ingesta: el solicitante confirma antes de gestionar.'});
+    ls.forEach(L=>{L.valid={estado:'pendiente',ts:c.ts,com:c.id,rec:0,seed:SEEDING};INFORMED.add(L.id);ev(L,`Se pidió al solicitante ${s.n} que confirme si se avanza con lo comprado (${c.id}).`,{quien:'agente',ag:'control',ts:c.ts,noAudit:true})});
+  });
+}
+function applyValidacion(L,r,cid){
+  const v=L.valid||(L.valid={estado:'pendiente',ts:new Date(),rec:0});
+  const est=r.accion==='aprueba'?'aprobada':r.accion==='rechaza'?'rechazada':'consulta';
+  Object.assign(v,{estado:est,resp:new Date(),comentario:r.comentario||''});
+  ev(L,`Solicitante ${L.solic.n}: ${est==='aprobada'?'confirma que se avance con lo comprado':est==='rechazada'?'no acepta lo comprado':'consulta antes de decidir'}${r.comentario?` · «${String(r.comentario).slice(0,160)}»`:''} (${cid}).`,{quien:'solicitante',noAudit:true});
+  if(est==='aprobada'){
+    L.estado='recibida';v.cerrada=true;
+    ev(L,'Línea liberada: se puede gestionar con el proveedor.',{quien:'agente',ag:'control',razon:'El solicitante confirmó la diferencia SOLPED / OC.'});
+    const ag=CFG.agentes.find(a=>a.id==='contacto');
+    if(ag&&ag.modo==='auto'){const rc=LINES.filter(l=>l.prov===L.prov&&l.estado==='recibida');const cm=sendContact(rc);ev(L,`El agente de contacto inició la gestión con el proveedor (${cm.id}).`,{quien:'agente',ag:'contacto',noAudit:true})}
+  }else if(est==='rechazada'){
+    comm({quien:'agente',ag:'control',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`El solicitante no acepta lo comprado · ${L.oc}/${L.pos}`,
+      txt:`Hola ${first(L.compr)},\n\nEl solicitante ${L.solic.n} no acepta lo comprado respecto de su pedido:\n${difLn(L)}${r.comentario?`\n\nComentario: «${r.comentario}»`:''}\n\nLa línea quedó retenida: no se contacta al proveedor hasta que se corrija la OC o se acuerde con el solicitante.`,lineas:[L],razon:'Rechazo del solicitante ante una diferencia SOLPED / OC.'});
+  }else{
+    comm({quien:'agente',ag:'control',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`Consulta del solicitante sobre lo comprado · ${L.oc}/${L.pos}`,
+      txt:`Hola ${first(L.compr)},\n\nEl solicitante ${L.solic.n} tiene una duda sobre la diferencia entre su pedido y lo comprado:\n${difLn(L)}\n\nPregunta: «${r.comentario||'—'}»\n\nRespondele directamente. La línea sigue retenida hasta que confirme.`,lineas:[L],razon:'Duda del solicitante reenviada a Compras.'});
+    v.estado='pendiente';
+  }
+}
 /* recordatorios y escalamiento al jefe de compras */
 function checkDecisiones(){
   if(!LEADER)return;
   const now=Date.now();let n=0;
+  LINES.filter(L=>L.estado==='retenida'&&L.valid&&L.valid.estado==='pendiente'&&!L.valid.seed).forEach(L=>{const d=L.valid,h=(now-new Date(d.ts))/3600e3;
+    if(h>=CFG.td[0]&&(d.rec||0)<1){d.rec=1;n++;const c=comm({quien:'agente',ag:'control',dir:'out',con:'usuario',prov:L.prov,contacto:ctoSol(L),canal:'Mail',asunto:`Recordatorio: confirmá si avanzamos · SOLPED ${L.solped}`,txt:`Hola ${first(L.solic.n)},\n\nSeguimos esperando tu confirmación sobre:\n${difLn(L)}\n\nRespondé este mail con APRUEBO para avanzar o RECHAZO para que Compras lo revise.`,lineas:[L],razon:`Sin respuesta en ${CFG.td[0]} h.`});d.com=c.id}
+    if(h>=CFG.td[1]&&(d.rec||0)<2){d.rec=2;n++;comm({quien:'agente',ag:'control',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`Línea retenida sin respuesta del solicitante · ${L.oc}/${L.pos}`,txt:`Hola ${first(L.compr)},\n\nEl solicitante ${L.solic.n} no respondió en ${CFG.td[1]} h si avanzamos con lo comprado:\n${difLn(L)}\nEntrega pactada: ${fd(dOff(L.off))}.\n\nLa línea sigue retenida. Contactalo o liberala desde la plataforma.`,lineas:[L],razon:`Sin respuesta del solicitante en ${CFG.td[1]} h.`})}
+  });
   LINES.filter(L=>L.cambio).forEach(L=>{
     [['compDec','comp'],['consulta','sol']].forEach(([k,rol])=>{
       const d=L[k];if(!d||d.estado!=='pendiente'||d.seed||d.cerrada)return;if(rol==='sol'&&!needSol(L))return;
