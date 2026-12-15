@@ -14,7 +14,7 @@ const DOW=['dom','lun','mar','mié','jue','vie','sáb'];
 const usd=n=>'USD '+n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2});
 const num=n=>n.toLocaleString('es-AR');
 const hAgo=h=>new Date(Date.now()-h*3600e3);
-const first=n=>String(n).split(' ')[0];
+const first=n=>{const s=String(n),p=s.split(' ')[0];return /^.{1,2}\.?$/.test(p)?s:p};
 const groupBy=(a,f)=>a.reduce((m,x)=>{const k=f(x);(m[k]=m[k]||[]).push(x);return m},{});
 const byLine=(a,b)=>a.off-b.off||a.oc.localeCompare(b.oc)||a.pos-b.pos;
 
@@ -146,6 +146,10 @@ function agOf(o){if(o.ag)return o.ag;if(o.tipo==='llamada')return 'voz';const a=
   if(o.con==='comprador')return 'escala';if(o.con==='usuario')return /Diferencias/.test(a)?'control':'solicitante';if(o.con==='logistica')return 'logistica';
   if(/Recordatorio/.test(a)||o.canal==='WhatsApp'||/Resumen del llamado/.test(a))return 'seguimiento';if(/listo para retiro/i.test(o.txt||'')&&!/Confirmación de entrega/.test(a))return 'seguimiento';return 'contacto'}
 const agN=id=>(CFG.agentes.find(a=>a.id===id)||{n:id||'—'}).n;
+const agModo=id=>(CFG.agentes.find(a=>a.id===id)||{modo:'auto'}).modo;
+let UCL=false;
+const AGBTN=[['[data-pact="contact"],[data-act="start"]','contacto'],['[data-pact="remind"],[data-act="remind"],[data-act="ready"]','seguimiento'],['[data-pact="voice"]','voz'],['#reqR,[data-act="pick"]','logistica']];
+document.addEventListener('click',e=>{const t=e.target&&e.target.closest?e.target:null;if(t){const m=AGBTN.find(([q])=>t.closest(q));if(m&&agModo(m[1])==='off'){e.stopPropagation();e.preventDefault();toast(agN(m[1])+' está apagado: activalo en Agentes para usar esta acción.');return}}UCL=true;setTimeout(()=>{UCL=false},0)},true);
 const hashN=s=>{let h=0;for(const ch of String(s))h=(h*31+ch.charCodeAt(0))|0;return Math.abs(h)};
 function conTxt(c){return c.con==='proveedor'?P(c.prov).nom:c.con==='comprador'?'comprador '+c.contacto.n:c.con==='usuario'?'solicitante '+c.contacto.n:c.con==='jefe'?'jefe de Compras':'operador logístico'}
 function razonDef(ag,c){const n=c.lineas.length;return ({contacto:`Agrupa ${n} línea(s) del mismo proveedor en un solo mensaje (regla de agrupación).`,seguimiento:'Plazo de seguimiento alcanzado según la configuración de escalamiento.',escala:'Cambio de condiciones o falta de respuesta: el agente no decide por el cliente.',solicitante:'El cambio afecta lo que pidió el solicitante: se requiere su validación.',control:'Diferencia SOLPED / OC detectada: se informa al solicitante.',logistica:`${n} línea(s) listas del mismo proveedor agrupadas en una solicitud.`,voz:'Plazo de llamado alcanzado.'})[ag]||'Regla determinística'}
@@ -162,12 +166,12 @@ function comm(o){
     llamada:o.llamada||null,autor:o.autor||null,
     entrega:o.entrega||(o.dir==='in'?'Recibido':o.tipo==='llamada'?(o.llamada&&o.llamada.resultado):o.canal==='WhatsApp'?'Leído':o.canal==='API logística'?'Aceptado':'Entregado')};
   if(o.inb)c.inb=o.inb;if(o.mailIn)c.mailIn=o.mailIn;if(o.ag)c.ag=o.ag;
-  if(['Mail','Mail interno'].includes(c.canal)&&c.dir==='out'){c.mail={to:o.to||mailTo(c),estado:SEEDING?'historico':o.sim?'simulado':'en cola'};if(!SEEDING&&!o.noSend&&!o.sim){c.entrega='En cola';setTimeout(()=>sendMail(c),0)}}
+  if(['Mail','Mail interno'].includes(c.canal)&&c.dir==='out'){c.mail={to:o.to||mailTo(c),estado:SEEDING?'historico':o.sim?'simulado':'en cola'};if(!SEEDING&&!o.noSend&&!o.sim){const md=o.quien==='agente'&&!UCL?agModo(agOf(o)):'auto';if(md!=='auto'){c.mail.estado='aprobacion';c.mail.motivo=md;c.entrega=md==='off'?'Pendiente de aprobación (agente apagado)':'Pendiente de aprobación'}else{c.entrega='En cola';setTimeout(()=>sendMail(c),0)}}}
   COMMS.push(c);
   o.lineas.forEach(L=>L.hist.push({ts:c.ts,sim:c.sim,quien:o.quien,canal:o.canal,com:c.id,nuevo:!SEEDING}));
   if(!o.noAudit&&(o.quien==='agente'||o.quien==='humano')){const ag=o.quien==='agente'?agOf(o):null;
     audit({ts:c.ts,sim:c.sim,actor:o.quien,ag,who:o.autor,accion:`${c.tipo==='llamada'?'Llamado':'Mensaje'} ${c.dir==='in'?'recibido de':'a'} ${conTxt(c)}${c.asunto?' · '+c.asunto:''}`,lineas:c.lineas,
-      certeza:o.cert!=null?o.cert:(o.quien==='agente'?100:null),resultado:o.quien==='agente'?'Ejecutada automáticamente':'Ejecutada por el usuario',razon:o.razon||(o.quien==='agente'?razonDef(ag,c):''),com:c.id})}
+      certeza:o.cert!=null?o.cert:(o.quien==='agente'?100:null),resultado:c.mail&&c.mail.estado==='aprobacion'?'En espera de aprobación':o.quien==='agente'?'Ejecutada automáticamente':'Ejecutada por el usuario',razon:o.razon||(o.quien==='agente'?razonDef(ag,c):''),com:c.id})}
   if(SEEDING&&c.dir==='in'&&['proveedor','solicitante'].includes(o.quien)&&Object.keys(c.res).length)
     audit({ts:new Date(+c.ts+40e3),ag:'interprete',accion:`Interpretó la respuesta de ${o.quien==='proveedor'?P(c.prov).nom:'el solicitante'}`,lineas:c.lineas,certeza:86+hashN(c.id)%13,resultado:'Aplicada automáticamente',
       razon:Object.entries(c.res).map(([k,v])=>`${k.replace('-','/')}: ${v}`).join(' · '),motor:'Claude',com:c.id,entrada:c.txt.slice(0,240)});
@@ -293,7 +297,7 @@ function seedExtras(){
 }
 function init(){
   SEEDING=true;
-  LINES=SEED.map(mkLine);
+  LINES=SEED.map(mkLine);LINES.forEach(L=>{L.compr=LINES.find(l=>l.oc===L.oc).compr});
   // la pos. 20 de 4500012902 no tiene diferencia: se fuerza diff=false si no hay
   LINES.forEach(L=>{if(L.diff&&!diffs(L).length)L.diff=false});
   const gs=groupBy(LINES.filter(l=>l.estado!=='recibida'),l=>l.prov+'|'+baseH(l));
@@ -318,7 +322,7 @@ function provStats(i){
   const contactadas=ls.filter(l=>l.estado!=='recibida');
   const resp=contactadas.filter(l=>l.hist.some(e=>e.quien==='proveedor'||(e.com&&getC(e.com).tipo==='llamada'&&getC(e.com).llamada.resultado==='Atendió')));
   const prob=ls.filter(l=>PROB.includes(l.estado));const caidas=ls.filter(l=>l.estado==='caida').length;
-  return {total:ls.length,act:act.length,rec:ls.filter(l=>l.estado==='recibida').length,esp:ls.filter(l=>ESPERA.includes(l.estado)).length,
+  return {total:ls.length,act:act.length,ret:ls.filter(l=>l.estado==='retenida').length,rec:ls.filter(l=>l.estado==='recibida').length,esp:ls.filter(l=>ESPERA.includes(l.estado)).length,
     tasa:contactadas.length?Math.round(resp.length/contactadas.length*100):null,prob:prob.length,
     sin:prob.filter(l=>['sinresp','escalada'].includes(l.estado)).length,cambios:prob.filter(l=>l.estado==='cambio').length,caidas,conflictivo:prob.length>0||!!P(i).conflicto,
     comms:COMMS.filter(c=>c.prov===i&&c.con==='proveedor').length};
@@ -335,7 +339,9 @@ function alerts(){
     if(L.estado==='cambio'&&L.cambio)out.push({id:'cb-'+L.id,sev:'Alta',c:'p-wn',tipo:'Cambio de condiciones',L,det:`${L.cambio.campo}: ${L.cambio.de} → ${L.cambio.a}`,ts:lastTs(L)});
     if(L.diff&&diffs(L).length&&!INFORMED.has(L.id)&&L.estado!=='cerrada')out.push({id:'dif-'+L.id,sev:'Media',c:'p-ac',tipo:'Diferencia SOLPED / OC',L,det:diffTxt(L).join('; '),ts:L.hist[0].ts});
     if(L.off>=0&&L.off<=5&&PEND_CONF.includes(L.estado))out.push({id:'pr-'+L.id,sev:L.off<=2?'Alta':'Media',c:L.off<=2?'p-wn':'p-ac',tipo:'Ingreso próximo sin confirmar',L,det:`Entrega ${fd(dOff(L.off))}, faltan ${L.off} días`,ts:dOff(L.off-5)});
+    if(L.off<0&&ACTIVAS.includes(L.estado))out.push({id:'ven-'+L.id,sev:'Crítica',c:'p-er',tipo:'Entrega vencida',L,det:`Entrega pactada ${fd(dOff(L.off))}, vencida hace ${-L.off} día(s) · estado ${EST[L.estado].l}`,ts:new Date(Math.max(+dOff(L.off+1),+new Date(L.hist[0].ts)))});
   });
+  COMMS.forEach(c=>{if(c.mail&&['error','pendiente'].includes(c.mail.estado)){const L=getL(c.lineas[0]);if(L)out.push({id:'mail-'+c.id,sev:'Alta',c:'p-wn',tipo:'Mail sin enviar',L,det:`${c.id} a ${c.mail.to}: ${c.mail.err||'pendiente de envío'}`,ts:c.ts})}});
   return out.filter(a=>!RESOLVED.has(a.id)).sort((a,b)=>b.ts-a.ts);
 }
 function kpi(){
@@ -377,7 +383,7 @@ const ICO={tablero:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',porprov:
 const GRP=[['',['tablero']],['Gestión',['porprov','bandeja','solicitantes','lineas','comms','proveedores']],['Control',['solped','alertas','retiros','auditoria']],['Sistema',['ingesta','agentes']]];
 function renderTabs(){
   const al=alerts().filter(a=>a.sev==='Crítica'||a.sev==='Alta').length;
-  $('#tabs').innerHTML=GRP.map(([g,ids])=>`<div class="ngrp">${g?`<div class="ngl">${g}</div>`:''}${ids.map(id=>{const v=VIEWS.find(x=>x.id===id);const nrv=id==='bandeja'?reviewItems().length:id==='solicitantes'?LINES.filter(l=>l.cambio).length:0;const c=id==='alertas'&&al?`<span class="cnt">${al}</span>`:nrv?`<span class="cnt">${nrv}</span>`:'';
+  $('#tabs').innerHTML=GRP.map(([g,ids])=>`<div class="ngrp">${g?`<div class="ngl">${g}</div>`:''}${ids.map(id=>{const v=VIEWS.find(x=>x.id===id);const nrv=id==='bandeja'?reviewItems().length+COMMS.filter(c=>c.mail&&c.mail.estado==='aprobacion').length:id==='solicitantes'?LINES.filter(l=>l.cambio).length:0;const c=id==='alertas'&&al?`<span class="cnt">${al}</span>`:nrv?`<span class="cnt">${nrv}</span>`:'';
     return `<button class="tab${id===cur?' on':''}" data-v="${id}" data-tip="${esc(v.n)}" aria-current="${id===cur?'page':'false'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICO[id]}"/></svg><span class="nl">${esc(v.n)}</span>${c}</button>`}).join('')}</div>`).join('');
 }
 const ROOT=document.documentElement;
@@ -465,37 +471,37 @@ function rTablero(el){
 /* gestión por proveedor */
 let PP=null,SELP=new Set();
 function rPorProv(el){
-  const rows=PROV.map((p,i)=>({p,i,s:provStats(i)})).filter(x=>x.s.act).sort((a,b)=>(b.s.prob-a.s.prob)||(b.s.act-a.s.act)||a.p.nom.localeCompare(b.p.nom));
+  const rows=PROV.map((p,i)=>({p,i,s:provStats(i)})).filter(x=>x.s.act||x.s.ret).sort((a,b)=>(b.s.prob-a.s.prob)||(b.s.act-a.s.act)||a.p.nom.localeCompare(b.p.nom));
   if(PP==null||!rows.some(r=>r.i===PP))PP=rows.length?rows[0].i:null;
   const Pv=PP!=null?P(PP):null,s=PP!=null?provStats(PP):null;
-  const ls=PP!=null?LINES.filter(l=>l.prov===PP&&ACTIVAS.includes(l.estado)).sort((a,b)=>a.oc.localeCompare(b.oc)||a.pos-b.pos):[];
+  const ls=PP!=null?LINES.filter(l=>l.prov===PP&&(ACTIVAS.includes(l.estado)||l.estado==='retenida')).sort((a,b)=>a.oc.localeCompare(b.oc)||a.pos-b.pos):[];
   [...SELP].forEach(id=>{if(!ls.some(l=>l.id===id))SELP.delete(id)});
   const byOc=groupBy(ls,l=>l.tipo+' '+l.oc);
   const cms=PP!=null?COMMS.filter(c=>c.prov===PP).sort((a,b)=>b.ts-a.ts).slice(0,8):[];
   const rec=ls.filter(l=>l.estado==='recibida'),esp=ls.filter(l=>ESPERA.includes(l.estado));
   el.innerHTML=`<div class="split">
    <div class="plist">${rows.map(x=>`<button class="pbtn${x.i===PP?' on':''}" data-pp="${x.i}"><b>${esc(x.p.nom)}</b><span class="row">
-     <span class="pill p-mu">${x.s.act} pendientes</span>${x.s.rec?`<span class="pill p-ag">${x.s.rec} a contactar</span>`:''}${x.s.prob?`<span class="pill p-er">${x.s.prob} con problema</span>`:''}</span></button>`).join('')}</div>
+     <span class="pill p-mu">${x.s.act} pendiente${x.s.act===1?'':'s'}</span>${x.s.rec?`<span class="pill p-ag">${x.s.rec} a contactar</span>`:''}${x.s.prob?`<span class="pill p-er">${x.s.prob} con problema</span>`:''}${x.s.ret?`<span class="pill p-wn">${x.s.ret} retenida${x.s.ret>1?'s':''}</span>`:''}</span></button>`).join('')}</div>
    <div class="main">${Pv?`
     <div class="blk"><div class="blk-h"><h3>${esc(Pv.nom)}</h3><span class="s">${esc(Pv.rubro)} · ${esc(Pv.ciudad)} · canal preferido ${Pv.canal}</span></div>
       <div class="tw"><table><thead><tr><th>Contacto</th><th>Rol</th><th>Mail</th><th>Teléfono</th><th>WhatsApp</th><th>Orden de llamado</th></tr></thead><tbody>
       ${Pv.contactos.map((c,j)=>`<tr><td><b>${esc(c.n)}</b></td><td>${esc(c.rol)}</td><td class="mono">${esc(c.mail)}</td><td class="mono">${esc(c.tel)}</td><td>${c.wa?'<span class="pill p-ok">Sí</span>':'<span class="pill p-mu">No</span>'}</td><td>${j===0?'Principal':'Alternativo '+j}</td></tr>`).join('')}
       </tbody></table></div></div>
-    <div class="blk"><div class="blk-h"><h3>Líneas pendientes</h3><span class="s">${ls.length} líneas en ${Object.keys(byOc).length} documento(s) · agrupadas por OC o contrato</span>
+    <div class="blk"><div class="blk-h"><h3>Líneas pendientes</h3><span class="s">${ls.length} líneas en ${Object.keys(byOc).length} documento(s) · agrupadas por OC o contrato${ls.some(l=>l.estado==='retenida')?' · las retenidas esperan que el solicitante confirme la diferencia con la SOLPED y no entran en mensajes al proveedor':''}</span>
       <div class="r">
-       ${rec.length?`<button class="go pri" data-pact="contact">El agente contacta las ${rec.length} recibidas</button>`:''}
-       ${esp.length?`<button class="go" data-pact="remind">Recordatorio a las ${esp.length} en espera</button>`:''}
+       ${rec.length?`<button class="go pri" data-pact="contact">${rec.length===1?'El agente contacta la línea recibida':'El agente contacta las '+rec.length+' recibidas'}</button>`:''}
+       ${esp.length?`<button class="go" data-pact="remind">${esp.length===1?'Recordatorio a la línea en espera':'Recordatorio a las '+esp.length+' en espera'}</button>`:''}
       </div></div>
       <div class="flt"><button class="go sm" data-pact="all">Seleccionar todas</button><button class="go sm" data-pact="none">Ninguna</button>
         <span class="sub">${SELP.size} seleccionada(s)</span>
         <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap"><button class="go pri" data-pact="msg"${SELP.size?'':' disabled'}>Mensaje agrupado</button><button class="go hu" data-pact="call"${SELP.size?'':' disabled'}>Registrar llamado</button><button class="go" data-pact="voice"${SELP.size?'':' disabled'}>Llamar con agente de voz</button></span></div>
       <div class="tw"><table class="tbl-wide"><thead><tr><th></th><th>Pos.</th><th>Material</th><th class="n">Cantidad</th><th>Entrega</th><th>Estado</th><th>Último contacto</th></tr></thead><tbody>
       ${Object.entries(byOc).map(([k,g])=>`<tr class="ocgrp"><td colspan="7">${k} · ${g.length} posición(es) · comprador ${esc(g[0].compr)}</td></tr>
-        ${g.map(L=>{const lc=[...L.hist].reverse().find(e=>e.com);return `<tr${F.flash===L.id?' class="flash"':''}><td><input type="checkbox" data-selp="${L.id}" id="sp-${L.id}"${SELP.has(L.id)?' checked':''} aria-label="Seleccionar ${L.id}"></td>
+        ${g.map(L=>{const lc=[...L.hist].reverse().find(e=>e.com&&(getC(e.com)||{}).con==='proveedor');return `<tr${F.flash===L.id?' class="flash"':''}><td><input type="checkbox" data-selp="${L.id}" id="sp-${L.id}"${SELP.has(L.id)?' checked':''}${L.estado==='retenida'?' disabled title="Retenida: no se contacta al proveedor hasta que el solicitante confirme"':''} aria-label="Seleccionar ${L.id}"></td>
           <td><button class="lk" data-open="${L.id}">${L.pos}</button></td><td>${esc(MAT[L.mat].d)}</td><td class="n">${num(L.cant)} ${MAT[L.mat].um}</td><td class="code">${fd(dOff(L.off))}</td><td>${pill(L.estado)}</td>
           <td class="sub">${lc?`${tsTxt(lc)} · ${esc(lc.canal)} · <button class="lk" data-com="${lc.com}">${lc.com}</button>`:'Sin contacto'}</td></tr>`}).join('')}`).join('')}
       </tbody></table></div></div>
-    <div class="blk"><div class="blk-h"><h3>Comunicaciones con el proveedor</h3><span class="s">Últimas 8 · ${s.comms} en total</span><div class="r"><button class="go sm" data-pact="allcomms">Ver todas</button></div></div>
+    <div class="blk"><div class="blk-h"><h3>Comunicaciones con el proveedor</h3><span class="s">Últimas 8 · ${COMMS.filter(c=>c.prov===PP).length} en total</span><div class="r"><button class="go sm" data-pact="allcomms">Ver todas</button></div></div>
       ${commTable(cms,true)}</div>`:'<div class="empty">No hay proveedores con líneas pendientes.</div>'}
    </div></div>`;
 }
@@ -538,7 +544,7 @@ function applyRes(L,r,nf,cid){
   else if(r==='Material listo'&&['confirmada','gestion','sinresp','escalada'].includes(L.estado)){L.estado='lista';ev(L,`Material listo según ${cid}.`,{quien:'agente'})}
   else if((r==='Cambia fecha'||r==='Cambia cantidad')&&L.estado!=='cerrada'){
     if(r==='Cambia fecha'){const n=typeof nf==='number'?nf:L.off+5;L.cambio={tipo:'fecha',campo:'Fecha de entrega',de:fdl(dOff(L.off)),a:fdl(dOff(n)),dias:n-L.off}}
-    else L.cambio={tipo:'cantidad',campo:'Cantidad',de:`${L.cant} ${MAT[L.mat].um}`,a:`${Math.max(1,Math.floor(L.cant/2))} ahora + resto en 15 días`,parcial:Math.max(1,Math.floor(L.cant/2))};
+    else{const M=MAT[L.mat],q=nf&&typeof nf==='object'&&nf.cant>=1?Math.round(nf.cant):Math.max(1,Math.floor(L.cant/2)),ro=nf&&typeof nf==='object'&&nf.resto!=null?nf.resto:null;if(q===L.cant)return false;L.cambio=q<L.cant?{tipo:'cantidad',campo:'Cantidad',de:`${num(L.cant)} ${M.um}`,a:`${num(q)} ahora + ${num(L.cant-q)} ${ro!=null?'el '+fdl(dOff(ro)):'con fecha a confirmar'}`,parcial:q,restoOff:ro}:{tipo:'cantidad',campo:'Cantidad',de:`${num(L.cant)} ${M.um}`,a:`${num(q)} ${M.um}`,cant:q}}
     L.estado='cambio';return true;
   }
   else if(r==='Propone otro material'&&L.estado!=='cerrada'){
@@ -551,7 +557,7 @@ function applyRes(L,r,nf,cid){
 /* composer: mensaje agrupado y registro de llamado */
 let CMP=null;
 function openComposer(ip,ids,mode,back){
-  CMP={ip,sel:new Set(ids),mode,back:back||null,edited:false,tpl:'confirmar',canal:P(ip).canal,cto:0,res:{},nf:{},mat:{},nota:{},f:{dir:'out',ts:null,dur:'03:00',r:'Atendió',tr:''}};
+  CMP={ip,sel:new Set(ids),mode,back:back||null,edited:false,tpl:'confirmar',canal:P(ip).canal,cto:0,res:{},nf:{},cq:{},mat:{},nota:{},f:{dir:'out',ts:null,dur:'03:00',r:'Atendió',tr:''}};
   rComposer();
 }
 function cmpLines(){return LINES.filter(l=>l.prov===CMP.ip&&ACTIVAS.includes(l.estado)).sort((a,b)=>a.oc.localeCompare(b.oc)||a.pos-b.pos)}
@@ -583,10 +589,10 @@ function rComposer(){
       <label>Plantilla<select id="cTpl">${[['confirmar','Solicitud de confirmación'],['recordatorio','Recordatorio'],['listo','Consulta de material listo'],['libre','Texto libre']].map(([v,t])=>`<option value="${v}"${CMP.tpl===v?' selected':''}>${t}</option>`).join('')}</select></label>`}
     </div>
     <div class="blk"><div class="blk-h"><h3>Líneas incluidas</h3><span class="s">${n} de ${ls.length} pendientes del proveedor</span><div class="r"><button class="go sm" data-csel="all">Todas</button><button class="go sm" data-csel="none">Ninguna</button></div></div>
-     <div class="tw"><table class="ctbl"><thead><tr><th></th><th>OC / Pos.</th><th>Material</th><th>Entrega</th><th>Estado</th>${isCall?'<th>Resultado en esta línea</th><th>Nueva fecha / material</th>':''}</tr></thead><tbody>
+     <div class="tw"><table class="ctbl"><thead><tr><th></th><th>OC / Pos.</th><th>Material</th><th>Entrega</th><th>Estado</th>${isCall?'<th>Resultado en esta línea</th><th>Nueva fecha / cantidad / material</th>':''}</tr></thead><tbody>
      ${ls.map(L=>`<tr><td><input type="checkbox" data-csl="${L.id}" id="cs-${L.id}"${CMP.sel.has(L.id)?' checked':''} aria-label="Incluir ${L.id}"></td><td class="code">${L.oc}/${L.pos}</td><td>${esc(MAT[L.mat].d)}<div class="sub">${num(L.cant)} ${MAT[L.mat].um}</div></td><td class="code">${fd(dOff(L.off))}</td><td>${pill(L.estado)}</td>
        ${isCall?`<td><select data-cres="${L.id}" id="cr-${L.id}"${CMP.sel.has(L.id)&&CMP.f.r==='Atendió'?'':' disabled'}>${RES_LINEA.map(r=>`<option${(CMP.res[L.id]||'Sin novedad')===r?' selected':''}>${r}</option>`).join('')}</select></td>
-       <td><input type="date" data-cnf="${L.id}" id="cn-${L.id}" value="${CMP.nf[L.id]||iso(dOff(L.off+5))}"${CMP.res[L.id]==='Cambia fecha'&&CMP.sel.has(L.id)?'':' disabled'}${CMP.res[L.id]==='Propone otro material'?' hidden':''}>
+       <td><input type="number" min="1" data-ccq="${L.id}" id="cq-${L.id}" placeholder="Cantidad en fecha" aria-label="Cantidad que entrega en fecha" value="${CMP.cq[L.id]||''}" style="margin-bottom:4px"${CMP.res[L.id]==='Cambia cantidad'?'':' hidden'}><input type="date" data-cnf="${L.id}" id="cn-${L.id}" aria-label="Nueva fecha o fecha del resto" value="${CMP.nf[L.id]||(CMP.res[L.id]==='Cambia cantidad'?'':iso(dOff(L.off+5)))}"${['Cambia fecha','Cambia cantidad'].includes(CMP.res[L.id])&&CMP.sel.has(L.id)?'':' disabled'}${CMP.res[L.id]==='Propone otro material'?' hidden':''}>
          <select data-cmat="${L.id}" id="cm-${L.id}" aria-label="Material propuesto"${CMP.res[L.id]==='Propone otro material'?'':' hidden'}>${[...(ALT[L.mat]||[]),...MAT.map((_,i)=>i).filter(i=>i!==L.mat&&!(ALT[L.mat]||[]).includes(i))].map(i=>`<option value="${i}"${+(CMP.mat[L.id]??(ALT[L.mat]||[])[0])===i?' selected':''}>${MAT[i].c} · ${esc(MAT[i].d)}${(ALT[L.mat]||[]).includes(i)?' (homologado)':''}</option>`).join('')}</select></td>`:''}</tr>`).join('')}
      </tbody></table></div></div>
     ${isCall?`<label class="lbl" for="cTr">Notas o transcripción</label><textarea id="cTr" placeholder="Qué se habló, compromisos asumidos, próximos pasos">${esc(CMP.f.tr)}</textarea>
@@ -614,9 +620,10 @@ function rComposer(){
     $('#cSave').onclick=()=>{
       const Ls=ls.filter(l=>CMP.sel.has(l.id)),cto=Pv.contactos[CMP.cto],r=$('#cRes').value,ts=new Date($('#cTs').value);
       const res={},chg=[];
-      Ls.forEach(L=>{const v=r==='Atendió'?(CMP.res[L.id]||'Sin novedad'):'Sin contacto';const nfv=CMP.nf[L.id]||iso(dOff(L.off+5));res[L.id]=v==='Cambia fecha'?'Cambia fecha al '+fd(new Date(nfv+'T00:00:00')):v==='Confirma'?'Confirma '+fd(dOff(L.off)):v==='Propone otro material'?'Propone '+MAT[CMP.mat[L.id]??(ALT[L.mat]||[L.mat])[0]].c:v});
+      const cqv=L=>{const e=$('#cq-'+L.id);return e?+e.value:+CMP.cq[L.id]},bad=r==='Atendió'&&Ls.find(L=>CMP.res[L.id]==='Cambia cantidad'&&(!(cqv(L)>=1)||(cqv(L)<L.cant&&!CMP.nf[L.id])));if(bad){toast(`Completá la cantidad y la fecha del resto de la ${bad.oc}/${bad.pos}`);return}
+      Ls.forEach(L=>{const v=r==='Atendió'?(CMP.res[L.id]||'Sin novedad'):'Sin contacto';const nfv=CMP.nf[L.id]||iso(dOff(L.off+5));res[L.id]=v==='Cambia fecha'?'Cambia fecha al '+fd(new Date(nfv+'T00:00:00')):v==='Cambia cantidad'?'Cambia cantidad a '+num(cqv(L)):v==='Confirma'?'Confirma '+fd(dOff(L.off)):v==='Propone otro material'?'Propone '+MAT[CMP.mat[L.id]??(ALT[L.mat]||[L.mat])[0]].c:v});
       const c=callComm(Ls,{quien:'humano',autor:perfil(),dir:$('#cDir').value,contacto:cto,resultado:r,dur:$('#cDur').value,res,trans:$('#cTr').value,ts:isNaN(ts)?new Date():ts});
-      Ls.forEach(L=>{if(r!=='Atendió')return;const v=CMP.res[L.id]||'Sin novedad';const nfv=v==='Propone otro material'?{mat:CMP.mat[L.id]??(ALT[L.mat]||[])[0]}:CMP.nf[L.id]?Math.round((new Date(CMP.nf[L.id]+'T00:00:00')-HOY)/864e5):(v==='Cambia fecha'?L.off+5:null);if(applyRes(L,v,nfv,c.id)){chg.push(L);ev(L,`${perfil()} registra cambio propuesto en el llamado ${c.id}: ${L.cambio.campo} ${L.cambio.de} → ${L.cambio.a}.`,{quien:'humano',who:perfil()})}});
+      Ls.forEach(L=>{if(r!=='Atendió')return;const v=CMP.res[L.id]||'Sin novedad';const nfv=v==='Cambia cantidad'?{cant:cqv(L),resto:CMP.nf[L.id]?Math.round((new Date(CMP.nf[L.id]+'T00:00:00')-HOY)/864e5):null}:v==='Propone otro material'?{mat:CMP.mat[L.id]??(ALT[L.mat]||[])[0]}:CMP.nf[L.id]?Math.round((new Date(CMP.nf[L.id]+'T00:00:00')-HOY)/864e5):(v==='Cambia fecha'?L.off+5:null);if(applyRes(L,v,nfv,c.id)){chg.push(L);ev(L,`${perfil()} registra cambio propuesto en el llamado ${c.id}: ${L.cambio.campo} ${L.cambio.de} → ${L.cambio.a}.`,{quien:'humano',who:perfil()})}});
       afterApply(chg,chg);
       toast(`${c.id}: llamado registrado en ${Ls.length} línea(s)${chg.length?` · ${chg.length} cambio(s) escalado(s)`:''}`);afterCmp();
     };
@@ -626,7 +633,8 @@ function afterCmp(){const b=CMP.back;SELP.clear();CMP=null;renderAll();if(b)open
 document.addEventListener('change',e=>{
   if(!CMP)return;
   const s=e.target.closest('[data-csl]');if(s){s.checked?CMP.sel.add(s.dataset.csl):CMP.sel.delete(s.dataset.csl);if(!CMP.edited){}const t=$('#cTxt');if(t&&CMP.edited)CMP.txt=t.value;rComposer();return}
-  const r=e.target.closest('[data-cres]');if(r){CMP.res[r.dataset.cres]=r.value;const d=$('#cn-'+r.dataset.cres),m=$('#cm-'+r.dataset.cres);if(d){d.disabled=r.value!=='Cambia fecha';d.hidden=r.value==='Propone otro material'}if(m)m.hidden=r.value!=='Propone otro material';return}
+  const r=e.target.closest('[data-cres]');if(r){const k=r.dataset.cres;CMP.res[k]=r.value;const d=$('#cn-'+k),m=$('#cm-'+k),q=$('#cq-'+k);if(d){d.disabled=!['Cambia fecha','Cambia cantidad'].includes(r.value);d.hidden=r.value==='Propone otro material';if(r.value==='Cambia cantidad'&&!CMP.nf[k])d.value='';if(r.value==='Cambia fecha'&&!d.value){const Lk=getL(k);if(Lk)d.value=iso(dOff(Lk.off+5))}}if(q)q.hidden=r.value!=='Cambia cantidad';if(m)m.hidden=r.value!=='Propone otro material';return}
+  const cq=e.target.closest('[data-ccq]');if(cq){CMP.cq[cq.dataset.ccq]=cq.value;return}
   const mm=e.target.closest('[data-cmat]');if(mm){CMP.mat[mm.dataset.cmat]=+mm.value;return}
   const d=e.target.closest('[data-cnf]');if(d){CMP.nf[d.dataset.cnf]=d.value}
 });
@@ -751,9 +759,9 @@ function rProv(el){
 }
 document.addEventListener('click',e=>{const r=e.target.closest('tr[data-pvx]');if(r&&!e.target.closest('[data-gopv]')){const i=+r.dataset.pvx;openPv=openPv===i?null:i;rProv($('#v-proveedores'))}});
 
-function informar(Ls){
+function informar(Ls,o){o=o||{};
   Object.values(groupBy(Ls,L=>L.solic.n)).forEach(ls=>{
-    comm({quien:'agente',dir:'out',con:'usuario',prov:ls[0].prov,contacto:{n:ls[0].solic.n,a:ls[0].solic.a},canal:'Mail',asunto:'Diferencias entre tu SOLPED y la compra',txt:`Hola ${ls[0].solic.n}, lo comprado difiere de lo que pediste:\n${ls.map(L=>`• SOLPED ${L.solped} → ${L.oc}/${L.pos}: ${diffTxt(L).join('; ')}`).join('\n')}`,lineas:ls});
+    comm({sim:o.sim,quien:'agente',dir:'out',con:'usuario',prov:ls[0].prov,contacto:{n:ls[0].solic.n,a:ls[0].solic.a},canal:'Mail',asunto:'Diferencias entre tu SOLPED y la compra',txt:`Hola ${ls[0].solic.n}, lo comprado difiere de lo que pediste:\n${ls.map(L=>`• SOLPED ${L.solped} → ${L.oc}/${L.pos}: ${diffTxt(L).join('; ')}`).join('\n')}`,lineas:ls});
     ls.forEach(L=>INFORMED.add(L.id));
   });
 }
@@ -846,10 +854,10 @@ function rIngesta(el){
    <div class="tw"><table><thead><tr><th>Fecha</th><th>Origen</th><th>Detalle</th><th class="n">Líneas</th><th>Resultado</th></tr></thead><tbody>
    ${im.map(x=>`<tr><td class="code">${fdt(x.ts)}</td><td>${x.orig}</td><td>${esc(x.det)}</td><td class="n">${x.n}</td><td>${x.ok?'<span class="pill p-ok">OK</span>':'<span class="pill p-er">Con errores</span>'}</td></tr>`).join('')}
    </tbody></table></div></div>`;
-  $('#optScn').onchange=e=>{CFG.showScn=e.target.checked;audit({actor:'humano',who:perfil(),accion:`Escenarios de agentes: ${CFG.showScn?'visibles':'ocultos'}`,resultado:'Registrada'});toast(CFG.showScn?'Escenarios de agentes visibles':'Escenarios de agentes ocultos');renderAll()};
+  $('#optScn').onchange=e=>{CFG.showScn=e.target.checked;if(!CFG.showScn)scReset();audit({actor:'humano',who:perfil(),accion:`Escenarios de agentes: ${CFG.showScn?'visibles':'ocultos'}`,resultado:'Registrada'});toast(CFG.showScn?'Escenarios de agentes visibles':'Escenarios de agentes ocultos');renderAll()};
   armConfirm($('#dbBorrar'),'¿Confirmar? Se borra todo',()=>{dbReset();dbSave('vacia');audit({actor:'humano',who:perfil(),accion:'Base vaciada para una nueva ingesta',resultado:'Registrada'});toast('Base vacía: lista para una nueva ingesta');renderAll()});
   armConfirm($('#dbDemo'),nL?'¿Confirmar? Reemplaza lo actual':null,()=>{dbReset();init();dbSave('demo');toast(LINES.length+' líneas de datos ficticios cargadas');renderAll()});
-  $('#syncApi').addEventListener('click',()=>{const Ls=addLines('API',2,{dif:true}),nd=Ls.filter(l=>l.estado==='retenida').length;IMPORTS.push({ts:new Date(),orig:'API',det:'Sincronización ERP · OC y contratos'+(nd?` · ${nd} con diferencia SOLPED / OC (retenida)`:''),n:Ls.length,ok:true});toast(`${Ls.length} líneas nuevas desde el ERP${nd?` · ${nd} con diferencia SOLPED / OC: se consultó al solicitante`:''}`);renderAll()});
+  $('#syncApi').addEventListener('click',()=>{const Ls=addLines('API',2,{dif:true}),rt=Ls.filter(l=>l.estado==='retenida'),nd=rt.length;IMPORTS.push({ts:new Date(),orig:'API',det:'Sincronización ERP · OC y contratos'+(nd?` · ${nd} con diferencia SOLPED / OC (retenida)`:''),n:Ls.length,ok:true});toast(`${Ls.length} líneas nuevas desde el ERP${nd?` · ${rt.map(l=>l.oc+'/'+l.pos+' ('+MAT[l.mat].d+')').join(', ')} retenida por diferencia SOLPED / OC: se consultó al solicitante`:''}`);renderAll()});
   $('#fileDemo').addEventListener('click',()=>{const Ls=addLines('Interfaz',3);IMPORTS.push({ts:new Date(),orig:'Interfaz',det:`Archivo ordenes_${iso(HOY).replace(/-/g,'')}.csv (ejemplo)`,n:Ls.length,ok:true});toast(Ls.length+' líneas importadas');renderAll()});
   $('#fileIn').addEventListener('change',ev2=>{
     const f=ev2.target.files[0];if(!f)return;const rd=new FileReader();
@@ -868,7 +876,7 @@ let seqOC=13100;
 function pushLine(o){
   const M=MAT[o.mat];
   const L={id:o.oc+'-'+o.pos,oc:o.oc,pos:o.pos,tipo:o.tipo,prov:o.prov,mat:o.mat,cant:o.cant,off:o.off,estado:'recibida',precio:M.p,
-    solped:o.solped||('1000'+String(49000+LINES.length)),compr:COMPR[LINES.length%3],solic:SOLIC[LINES.length%4],centro:CENTRO[LINES.length%4],origen:o.origen,crit:'Normal',
+    solped:o.solped||('1000'+String(49000+LINES.length)),compr:(LINES.find(l=>l.oc===o.oc)||{}).compr||COMPR[LINES.length%3],solic:SOLIC[LINES.length%4],centro:CENTRO[LINES.length%4],origen:o.origen,crit:'Normal',
     sol:{cant:o.cant,off:o.off,precio:M.p},diff:false,hist:[],cambio:null,sinRespH:0};
   while(LINES.some(l=>l.id===L.id)){L.pos+=10;L.id=L.oc+'-'+L.pos}
   ev(L,`Línea recibida (${o.origen}). SOLPED ${L.solped} asociada.`,{sim:o.sim});
@@ -884,7 +892,8 @@ function dbReset(){
 function dbSave(m){try{localStorage.setItem('ac_db',m)}catch(e){}}
 function dbMode(){try{return localStorage.getItem('ac_db')}catch(e){return null}}
 function addLines(orig,n,o){o=o||{};const oc='4500'+String(seqOC++).padStart(6,'0'),pv=(seqOC*3)%8,Ls=[];
-  for(let i=0;i<n;i++){const k=seqOC+i;Ls.push(pushLine({oc,pos:10*(i+1),tipo:'OC',prov:pv,mat:(k*5)%12,cant:[10,50,200,6][k%4],off:4+(k%9),origen:orig}))}
+  const PM=[[0,5],[1],[2,9],[3,10],[4,11],[7],[8],[6]],QT={0:[4,6,12],1:[600,1200,1800],2:[150,300,420],3:[800,1500,2500],4:[10,20,30],5:[12,24],6:[20,40],7:[400,1200],8:[300,800],9:[1,2],10:[1,2],11:[10,20]};
+  for(let i=0;i<n;i++){const k=seqOC+i,mi=PM[pv][i%PM[pv].length],qs=QT[mi];Ls.push(pushLine({oc,pos:10*(i+1),tipo:'OC',prov:pv,mat:mi,cant:qs[k%qs.length],off:4+(k%9),origen:orig}))}
   if(o.dif){const L=Ls[0],t=seqOC%3;
     if(t===0)L.sol.cant=Math.round(L.cant*1.25)||L.cant+1;else if(t===1)L.sol.off=L.off-4;else L.sol.precio=+(L.precio*0.9).toFixed(2);L.diff=true}
   controlIngesta(Ls);return Ls}
@@ -1097,10 +1106,10 @@ function scDefs(){
     {tm:'00:00',a:'sistema',t:'Ingreso de 2 líneas',d:'Bomba PCP y varillas en la misma OC.',run:Ls=>{}},
     {tm:'00:02',a:'agente',t:'Primer contacto agrupado',d:'Un mail con las dos posiciones.',run:Ls=>sendContact(Ls,sm('T+00:02'))},
     {tm:'05:40',a:'proveedor',t:'Respuesta con un cambio',d:'Confirma las varillas. La bomba se atrasa 8 días.',run:Ls=>{const [a,b]=Ls;comm({quien:'proveedor',dir:'in',con:'proveedor',prov:a.prov,contacto:P(a.prov).contactos[0],canal:'Mail',txt:`• ${b.oc}/${b.pos}: confirmado para el ${fd(dOff(b.off))}.\n• ${a.oc}/${a.pos}: no llegamos, podemos entregar el ${fd(dOff(a.off+8))} por demora del motor.`,lineas:Ls,res:{[b.id]:'Confirma '+fd(dOff(b.off)),[a.id]:'Propone fecha '+fd(dOff(a.off+8))},sim:'T+05:40'})}},
-    {tm:'05:41',a:'agente',t:'Registra por línea y escala',d:'Una línea queda confirmada. La otra pasa a Cambio de condiciones y se escala al comprador.',run:Ls=>{const [a,b]=Ls;b.estado='confirmada';ev(b,'Confirmación registrada.',{quien:'agente',sim:'T+05:41'});a.estado='cambio';a.cambio={campo:'Fecha de entrega',de:fdl(dOff(a.off)),a:fdl(dOff(a.off+8)),dias:8};escalarCambios([a],sm('T+05:41'))}},
+    {tm:'05:41',a:'agente',t:'Registra por línea y escala',d:'Una línea queda confirmada. La otra pasa a Cambio de condiciones y se escala al comprador.',run:Ls=>{const [a,b]=Ls;b.estado='confirmada';ev(b,'Confirmación registrada.',{quien:'agente',sim:'T+05:41'});a.estado='cambio';a.cambio={tipo:'fecha',campo:'Fecha de entrega',de:fdl(dOff(a.off)),a:fdl(dOff(a.off+8)),dias:8};escalarCambios([a],sm('T+05:41'));consultarSolicitante([a],sm('T+05:41'))}},
     {tm:'—',a:'humano',t:'Decisión del comprador',d:'El comprador decide sobre la línea con cambio.',human:[
-      {l:'Aceptar nueva fecha',c:'hu',run:Ls=>{const a=Ls[0];ev(a,'Comprador acepta la nueva fecha '+a.cambio.a+'.',{quien:'humano',who:'Comprador',sim:'T+07:15'});a.off+=8;a.cambio=null;a.estado='confirmada';comm({quien:'agente',dir:'out',con:'proveedor',prov:a.prov,contacto:P(a.prov).contactos[0],canal:'Mail',txt:`Por la ${a.oc}/${a.pos}: aceptamos el ${fd(dOff(a.off))}.`,lineas:[a],sim:'T+07:16'});a.diff=true;informar([a])}},
-      {l:'Rechazar y renegociar',c:'dan',run:Ls=>{const a=Ls[0];ev(a,'Comprador rechaza el cambio.',{quien:'humano',who:'Comprador',sim:'T+07:15'});comm({quien:'agente',dir:'out',con:'proveedor',prov:a.prov,contacto:P(a.prov).contactos[0],canal:'Mail',txt:`Por la ${a.oc}/${a.pos}: necesitamos mantener el ${fd(dOff(a.off))}. ¿Pueden adelantar con otro motor en stock?`,lineas:[a],sim:'T+07:16'});a.cambio=null;a.estado='gestion'}}
+      {l:'Aceptar nueva fecha',c:'hu',run:Ls=>{const a=Ls[0];ev(a,'Comprador acepta la nueva fecha '+a.cambio.a+'.',{quien:'humano',who:'Comprador',sim:'T+07:15'});a.off+=8;a.cambio=null;a.estado='confirmada';if(a.consulta)a.consulta.cerrada=true;if(a.compDec)a.compDec.cerrada=true;comm({quien:'agente',dir:'out',con:'proveedor',prov:a.prov,contacto:P(a.prov).contactos[0],canal:'Mail',txt:`Por la ${a.oc}/${a.pos}: aceptamos el ${fd(dOff(a.off))}.`,lineas:[a],sim:'T+07:16'});a.diff=true;informar([a],sm('T+07:16'))}},
+      {l:'Rechazar y renegociar',c:'dan',run:Ls=>{const a=Ls[0];ev(a,'Comprador rechaza el cambio.',{quien:'humano',who:'Comprador',sim:'T+07:15'});comm({quien:'agente',dir:'out',con:'proveedor',prov:a.prov,contacto:P(a.prov).contactos[0],canal:'Mail',txt:`Por la ${a.oc}/${a.pos}: necesitamos mantener el ${fd(dOff(a.off))}. ¿Pueden adelantar con otro motor en stock?`,lineas:[a],sim:'T+07:16'});a.cambio=null;a.estado='gestion';if(a.consulta)a.consulta.cerrada=true;if(a.compDec)a.compDec.cerrada=true}}
     ]},
     {tm:'07:16',a:'agente',t:'Cierre del desvío',d:'Se comunica la decisión al proveedor y, si cambió la fecha, se avisa al usuario solicitante.',run:Ls=>{}}
    ]},
@@ -1114,12 +1123,13 @@ function scDefs(){
    ]}
   };
 }
+function scOpen(){if(SC.Ls&&window.innerWidth>1100)openLine(SC.Ls[0].id)}
 function scStart(k){
   scReset();
   const D=scDefs()[k];SC.k=k;
   const tp=D.tpl,oc='4500'+String(seqOC++).padStart(6,'0');
   SC.Ls=tp.items.map(([m,q],j)=>{const L=pushLine({oc,pos:10*(j+1),tipo:'OC',prov:tp.prov,mat:m,cant:q,off:tp.off,origen:k==='sin'?'Interfaz':'API',sim:'T+00:00'});L.scn=true;L.crit='Alta';L.compr=COMPR[0];return L});
-  SC.i=1;renderAll();openLine(SC.Ls[0].id);
+  SC.i=1;renderAll();scOpen();
 }
 function scReset(){
   if(SC.play){clearInterval(SC.play);SC.play=null}
@@ -1130,7 +1140,7 @@ function scStep(){
   const D=scDefs()[SC.k];if(!D||!SC.Ls)return;
   const s=D.steps[SC.i];if(!s){if(SC.play){clearInterval(SC.play);SC.play=null}return}
   if(s.human){SC.waiting=true;if(SC.play){clearInterval(SC.play);SC.play=null}renderAll();return}
-  s.run(SC.Ls);SC.i++;renderAll();openLine(SC.Ls[0].id);
+  s.run(SC.Ls);SC.i++;renderAll();scOpen();
   if(SC.i>=D.steps.length&&SC.play){clearInterval(SC.play);SC.play=null;renderAll()}
 }
 function rSide(){
@@ -1150,7 +1160,7 @@ function rSide(){
 }
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-scn]');if(b){scStart(b.dataset.scn);return}
-  const h=e.target.closest('[data-hopt]');if(h){const D=scDefs()[SC.k];D.steps[SC.i].human[+h.dataset.hopt].run(SC.Ls);SC.waiting=false;SC.i++;renderAll();openLine(SC.Ls[0].id)}
+  const h=e.target.closest('[data-hopt]');if(h){const D=scDefs()[SC.k];D.steps[SC.i].human[+h.dataset.hopt].run(SC.Ls);SC.waiting=false;SC.i++;renderAll();scOpen()}
 });
 function applyScn(){const b=$('#scnbtn');if(!b)return;b.hidden=!CFG.showScn;if(!CFG.showScn&&SC.on){SC.on=false;$('#side').hidden=true;$('#grid').classList.remove('side-on');b.setAttribute('aria-pressed',false);b.textContent='Escenarios de agentes ▸'}}
 $('#scnbtn').addEventListener('click',()=>{SC.on=!SC.on;$('#side').hidden=!SC.on;$('#grid').classList.toggle('side-on',SC.on);$('#scnbtn').setAttribute('aria-pressed',SC.on);$('#scnbtn').textContent=SC.on?'Escenarios de agentes ◂':'Escenarios de agentes ▸';if(SC.on)rSide()});
@@ -1231,7 +1241,7 @@ function mailBody(c){
 async function sendMailA(c,manual){
   if(!c.mail)return;
   if(!INT.ready){setTimeout(()=>sendMail(c,manual),800);return}
-  if(!INT.mcp||!MCFG.send.tool){c.mail.estado='pendiente';c.mail.err=INT.mcp?'No hay herramienta de envío en el conector de correo.':'El conector de correo no está disponible en esta vista.';c.entrega='Pendiente de envío';save();rerender();if(manual)toast(c.mail.err);return}
+  if(!INT.mcp||!MCFG.send.tool){c.mail.estado='pendiente';c.mail.err=INT.mcp?'No hay herramienta de envío en el conector de correo.':'El conector de correo no está disponible en esta vista.';c.entrega='Pendiente de envío';save();rerender();toast(c.id+': el mail no se envió. '+c.mail.err);return}
   c.mail.estado='enviando';c.entrega='Enviando';rerender();
   const b=mailBody(c);
   try{
@@ -1279,7 +1289,7 @@ function cleanReply(t){
 }
 async function checkInboxA(manual){
   if(INT.busy)return;
-  if(!INT.mcp||!MCFG.inb.search){if(manual)toast('Para leer respuestas conectá Gmail en claude.ai y volvé a abrir la página.');return}
+  if(!INT.mcp||!MCFG.inb.search){if(manual)toast(INT.mcp?'Para leer respuestas conectá Gmail en claude.ai y volvé a abrir la página.':'Esta vista no tiene acceso a los conectores de correo, así que no puede leer la bandeja.');return}
   INT.busy=true;rerender();let nuevas=0;
   try{
     const r=await INT.mcp.callTool(MCFG.inb.server,MCFG.inb.search||'search_threads',{query:MCFG.query,pageSize:25,view:'THREAD_VIEW_SUMMARY'},{cache:false});
@@ -1335,7 +1345,7 @@ Devolvé SOLO JSON: {"resumen":string,"lineas":[{"id":string,"accion":"retiro_co
 Quien responde es el proveedor. Para cada línea decidí una acción:
 - confirma: confirma fecha y cantidad pactadas.
 - cambia_fecha: propone otra fecha (devolvé "fecha" YYYY-MM-DD).
-- cambia_cantidad: entrega otra cantidad o parcial (devolvé "cantidad" = cantidad que entrega en la fecha).
+- cambia_cantidad: entrega otra cantidad o parcial (devolvé "cantidad" = cantidad que entrega en la fecha; si es parcial e indica cuándo entrega el resto, devolvé "fecha_resto" YYYY-MM-DD, si no null).
 - propone_material: ofrece otro material/modelo/equivalente (devolvé "material_codigo" si coincide con el catálogo, si no null, y "material_desc").
 - cambia_precio: informa otro precio unitario (devolvé "precio" en USD).
 - material_listo: el material ya está listo para retiro.
@@ -1346,7 +1356,7 @@ Si el mail habla en general sin distinguir posiciones, aplicalo a todas.
 Si para una misma línea el proveedor ofrece alternativas (por ejemplo otro material en la fecha pactada, o el mismo material más tarde), devolvé una entrada por cada alternativa con el mismo id.
 CATÁLOGO DE MATERIALES (código | descripción | unidad):
 ${cat}
-Devolvé SOLO JSON: {"resumen":string,"lineas":[{"id":string,"accion":string,"fecha":string|null,"cantidad":number|null,"material_codigo":string|null,"material_desc":string|null,"precio":number|null,"certeza":0-100,"razon":string}]}
+Devolvé SOLO JSON: {"resumen":string,"lineas":[{"id":string,"accion":string,"fecha":string|null,"cantidad":number|null,"fecha_resto":string|null,"material_codigo":string|null,"material_desc":string|null,"precio":number|null,"certeza":0-100,"razon":string}]}
 certeza = qué tan seguro estás (100 = explícito e inequívoco; bajá la certeza si el texto es ambiguo, condicional o si inferís la posición). razon: breve, en español, citando el texto.`;
 }
 function parseFecha(s){if(!s)return null;let m=String(s).match(/(\d{4})-(\d{2})-(\d{2})/);if(m)return new Date(+m[1],+m[2]-1,+m[3]);
@@ -1402,13 +1412,13 @@ async function processIncoming(m,c,o){
   const t0=performance.now();
   const it=o.forced||await interpret(kind,m.text,Ls);
   if(kind==='usuario'||kind==='comprador'){const byId={};(it.lineas||[]).forEach(r=>{const p=byId[r.id];if(!p||(+r.certeza||0)>(+p.certeza||0))byId[r.id]=r});it.lineas=Object.values(byId)}
-  const ms=Math.round(performance.now()-t0);
+  const ms=Math.round(performance.now()-t0);if(!o.forced)UCL=false;
   const inb={id:'IN-'+String(seqI++).padStart(5,'0'),ts:m.ts||new Date(),recv:new Date(),extId:m.extId||null,from:m.from||'',subject:m.subject||('Re: '+(c.asunto||'')),text:m.text,ref:c.id,con:kind,prov:c.prov,lineas:c.lineas.slice(),
     origen:m.origen||'Carga manual',motor:it.motor,ms,resumen:it.resumen||'',res:it.lineas.map(r=>({id:r.id,accion:r.accion,label:resLabel(r),certeza:Math.round(r.certeza),razon:r.razon||'',dec:null,raw:r}))};
   INBOX.push(inb);
   const quien=kind==='usuario'?'solicitante':kind==='logistica'?'logistica':kind==='comprador'?'humano':'proveedor';
   const cin=comm({quien,autor:kind==='comprador'?c.contacto.n:null,dir:'in',con:c.con,prov:c.prov,contacto:c.contacto,canal:m.canal||'Mail',asunto:(m.subject||'Re: '+(c.asunto||'')).replace(/^\s*/,''),txt:m.text,lineas:Ls,
-    res:Object.fromEntries(inb.res.map(r=>[r.id,r.label])),inb:inb.id,mailIn:{from:m.from,extId:m.extId,origen:inb.origen},noAudit:true});
+    res:inb.res.reduce((m,r)=>{m[r.id]=m[r.id]?m[r.id]+' · o bien · '+r.label:r.label;return m},{}),inb:inb.id,mailIn:{from:m.from,extId:m.extId,origen:inb.origen},noAudit:true});
   inb.com=cin.id;
   const chg=[],cons=[];
   inb.res.forEach(r=>{
@@ -1442,9 +1452,9 @@ function applyInterp(kind,L,r,cid,chg,cons){
     case 'material_listo':if(['confirmada','gestion','sinresp','escalada'].includes(L.estado)){L.estado='lista';nA(`Material listo según ${cid}.`)}break;
     case 'cambia_fecha':{const d=parseFecha(r.fecha);const n=d?offOf(d):L.off+5;if(n===L.off){nA(`El proveedor menciona la fecha pactada (${cid}).`);break}
       setCambio(L,{tipo:'fecha',campo:'Fecha de entrega',de:fdl(dOff(L.off)),a:fdl(dOff(n)),dias:n-L.off,com:cid});L.estado='cambio';nA(`Cambio propuesto: fecha ${fdl(dOff(L.off))} → ${fdl(dOff(n))}.`);chg.push(L);cons.push(L);break}
-    case 'cambia_cantidad':{const n=Math.max(1,Math.round(+r.cantidad||Math.floor(L.cant/2)));if(n===L.cant){nA('Cantidad sin cambios.');break}
-      setCambio(L,n<L.cant?{tipo:'cantidad',campo:'Cantidad',de:`${num(L.cant)} ${M.um}`,a:`${num(n)} ahora + ${num(L.cant-n)} en 15 días`,parcial:n,com:cid}:{tipo:'cantidad',campo:'Cantidad',de:`${num(L.cant)} ${M.um}`,a:`${num(n)} ${M.um}`,cant:n,com:cid});
-      L.estado='cambio';nA(`Cambio propuesto: cantidad ${num(L.cant)} ${M.um} → ${n<L.cant?num(n)+' ahora + '+num(L.cant-n)+' en 15 días':num(n)+' '+M.um}.`);chg.push(L);cons.push(L);break}
+    case 'cambia_cantidad':{const n=Math.max(1,Math.round(+r.cantidad||Math.floor(L.cant/2)));if(n===L.cant){nA('Cantidad sin cambios.');break}const fr=parseFecha(r.fecha_resto),ro=fr?offOf(fr):null,rt=ro!=null?'el '+fdl(dOff(ro)):'con fecha a confirmar';
+      setCambio(L,n<L.cant?{tipo:'cantidad',campo:'Cantidad',de:`${num(L.cant)} ${M.um}`,a:`${num(n)} ahora + ${num(L.cant-n)} ${rt}`,parcial:n,restoOff:ro,com:cid}:{tipo:'cantidad',campo:'Cantidad',de:`${num(L.cant)} ${M.um}`,a:`${num(n)} ${M.um}`,cant:n,com:cid});
+      L.estado='cambio';nA(`Cambio propuesto: cantidad ${num(L.cant)} ${M.um} → ${n<L.cant?num(n)+' ahora + '+num(L.cant-n)+' '+rt:num(n)+' '+M.um}.`);chg.push(L);cons.push(L);break}
     case 'cambia_precio':{const np=+(+r.precio||L.precio*1.05).toFixed(2);setCambio(L,{tipo:'precio',campo:'Precio unitario',de:usd(L.precio),a:usd(np),precio:np,com:cid});L.estado='cambio';nA(`Cambio propuesto: precio ${usd(L.precio)} → ${usd(np)}.`);chg.push(L);break}
     case 'propone_material':{let mi=r.material_codigo?MAT.findIndex(m=>m.c===String(r.material_codigo)):-1;
       if(mi<0){const d=String(r.material_desc||'Material alternativo propuesto por el proveedor').slice(0,90);mi=MAT.findIndex(m=>m.d.toLowerCase()===d.toLowerCase());
@@ -1472,14 +1482,14 @@ function setCambio(L,nc){
 }
 /* revisión humana */
 function reviewItems(){return AUDIT.filter(a=>a.pend&&!a.pend.done).sort((a,b)=>b.ts-a.ts)}
-function resolveReview(aid,ok,acc){
+function resolveReview(aid,ok,acc,extra){
   const a=AUDIT.find(x=>x.id===aid);if(!a||!a.pend||a.pend.done)return;
-  const inb=INBOX.find(x=>x.id===a.pend.inb),r=inb&&inb.res.find(x=>x.id===a.pend.line),L=getL(a.pend.line);
+  const inb=INBOX.find(x=>x.id===a.pend.inb),r=inb&&(inb.res.find(x=>x.audit===a.id)||inb.res.find(x=>x.id===a.pend.line)),L=getL(a.pend.line);
   a.pend.done=true;a.pend.by=perfil();a.pend.at=new Date();
   if(!ok){a.resultado='Descartada por '+perfil();if(r)r.dec='descartada';if(L)ev(L,`${perfil()} descartó la interpretación (${a.id}).`,{quien:'humano',who:perfil()});save();return}
-  const raw=Object.assign({},r?r.raw:{},acc?{accion:acc}:{});
+  const raw=Object.assign({},r?r.raw:{},acc?{accion:acc}:{},extra||{});
   a.resultado=(acc&&r&&acc!==r.accion?'Corregida':'Aprobada')+' por '+perfil();
-  if(r){r.dec=acc&&acc!==r.accion?'corregida':'aprobada';if(acc){r.accion=acc;r.label=resLabel(raw)}}
+  if(r){r.dec=acc&&acc!==r.accion?'corregida':'aprobada';if(acc){r.accion=acc;r.label=resLabel(raw);const cc=inb&&inb.com&&getC(inb.com);if(cc)cc.res[r.id]=r.label}}
   audit({actor:'humano',who:perfil(),accion:`${a.resultado}: ${r?r.label:''}`,lineas:a.lineas,resultado:'Aplicada',razon:`Revisión de ${a.id} (certeza ${a.certeza}%).`,com:a.com});
   if(L){const chg=[],cons=[];applyInterp(inb?inb.con:'proveedor',L,raw,a.com||'',chg,cons);afterApply(chg,cons)}
   save();
@@ -1530,7 +1540,7 @@ function schedulePollS(){clearInterval(INT.timer);INT.timer=null;if(MCFG.auto&&I
 async function sendMailS(c,manual){
   if(!c.mail)return;
   if(!INT.ready){setTimeout(()=>sendMail(c,manual),800);return}
-  if(!INT.cfg.mail){c.mail.estado='pendiente';c.mail.err='El servidor no tiene configurado el envío (RESEND_API_KEY).';c.entrega='Pendiente de envío';save();rerender();if(manual)toast(c.mail.err);return}
+  if(!INT.cfg.mail){c.mail.estado='pendiente';c.mail.err='El servidor no tiene configurado el envío (RESEND_API_KEY).';c.entrega='Pendiente de envío';save();rerender();toast(c.id+': el mail no se envió. '+c.mail.err);return}
   c.mail.estado='enviando';c.entrega='Enviando';rerender();
   const b=mailBody(c);
   try{
@@ -1668,17 +1678,39 @@ function intPanel(){
      <div class="sub">Umbral actual del agente de interpretación: <b>${CFG.agentes.find(a=>a.id==='interprete').umbral}%</b> · <button class="lk" data-v="agentes" style="font-family:inherit">cambiar</button></div></div>
   </div>`;
 }
+function apBlock(){const ap=COMMS.filter(c=>c.mail&&c.mail.estado==='aprobacion').sort((a,b)=>b.ts-a.ts);
+  return `<div class="blk"><div class="blk-h"><h3>Mails pendientes de aprobación</h3><span class="s">Acciones automáticas de agentes en modo «Con aprobación» o apagados · más reciente primero</span></div>
+   <div class="tw"><table class="tbl-wide"><thead><tr><th>Fecha</th><th>ID</th><th>Agente</th><th>Para</th><th>Asunto</th><th></th></tr></thead><tbody>
+   ${ap.map(c=>`<tr><td class="code">${fdt(c.ts)}</td><td><button class="lk" data-com="${c.id}">${c.id}</button></td><td>${esc(agN(c.ag||agOf(c)))}${c.mail.motivo==='off'?'<div class="sub">apagado</div>':''}</td><td>${esc(conTxt(c))}<div class="sub mono">${esc(c.mail.to)}</div></td><td>${esc(c.asunto||'')}</td><td><div class="row" style="flex-wrap:nowrap"><button class="go sm hu" data-apok="${c.id}">Aprobar y enviar</button><button class="go sm" data-apno="${c.id}">Descartar</button></div></td></tr>`).join('')||'<tr><td colspan="6" class="empty">No hay mails esperando aprobación.</td></tr>'}
+   </tbody></table></div></div>`}
+const RVD={};
+function rvSel(a,r){const d=RVD[a.id];return d&&d.acc?d.acc:(r?r.accion:'')}
+function rvVal(a,r,k){const d=RVD[a.id]||{};if(d[k]!=null)return d[k];const w=r&&r.raw?r.raw[k]:null;return w==null?'':w}
+function rvFields(a,r){const s=rvSel(a,r),L=getL(a.pend.line),g=(f,h)=>`<div class="rvx" data-rvx="${a.id}" data-for="${f}"${s===f?'':' hidden'} style="margin-top:6px">${h}</div>`,i=(k,t,l,x)=>`<label class="sub" style="display:block;margin-bottom:4px">${l}<input type="${t}" data-rvf="${a.id}:${k}" value="${esc(rvVal(a,r,k))}" ${x||''} style="display:block;width:150px"></label>`;
+  return g('cambia_fecha',i('fecha','date','Fecha nueva'))+g('cambia_cantidad',i('cantidad','number','Cantidad que entrega en fecha','min="1"')+i('fecha_resto','date','Fecha del resto'))+g('cambia_precio',i('precio','number','Precio unitario nuevo (USD)','min="0" step="0.01"'))+g('propone_material',`<label class="sub" style="display:block">Material propuesto<select data-rvf="${a.id}:material_codigo" style="display:block;max-width:220px">${MAT.map((m,j)=>L&&j===L.mat?'':`<option value="${m.c}"${String(rvVal(a,r,'material_codigo'))===m.c?' selected':''}>${m.c} · ${esc(m.d)}</option>`).join('')}</select></label>`)}
+function rvExtra(id,acc){const v=k=>{const e=document.querySelector(`[data-rvf="${id}:${k}"]`);return e?String(e.value).trim():''};
+  if(!document.querySelector(`[data-rvx="${id}"]`))return {};
+  const a=AUDIT.find(q=>q.id===id),L=a&&a.pend&&getL(a.pend.line),x={},miss=()=>{toast('Completá los datos del cambio antes de aplicar');return null};
+  if(acc==='cambia_fecha'){if(!v('fecha'))return miss();x.fecha=v('fecha')}
+  else if(acc==='cambia_cantidad'){x.cantidad=+v('cantidad');if(!(x.cantidad>=1))return miss();if(L&&x.cantidad<L.cant){if(!v('fecha_resto'))return miss();x.fecha_resto=v('fecha_resto')}}
+  else if(acc==='cambia_precio'){x.precio=+v('precio');if(!(x.precio>0))return miss()}
+  else if(acc==='propone_material'){if(!v('material_codigo'))return miss();x.material_codigo=v('material_codigo')}
+  return x}
+document.addEventListener('change',e=>{const s=e.target.closest('[data-rvacc]');if(s){const id=s.dataset.rvacc;(RVD[id]=RVD[id]||{}).acc=s.value;document.querySelectorAll(`[data-rvx="${id}"]`).forEach(g=>{g.hidden=g.dataset.for!==s.value});return}
+  const f=e.target.closest('[data-rvf]');if(f){const p=f.dataset.rvf.split(':');(RVD[p[0]]=RVD[p[0]]||{})[p[1]]=f.value}});
+document.addEventListener('input',e=>{const f=e.target.closest('[data-rvf]');if(f){const p=f.dataset.rvf.split(':');(RVD[p[0]]=RVD[p[0]]||{})[p[1]]=f.value}});
 function rBandeja(el){
   const rv=reviewItems();
   const ib=INBOX.slice().sort((a,b)=>b.ts-a.ts);
   const sent=COMMS.filter(c=>c.mail&&c.mail.estado!=='historico').sort((a,b)=>b.ts-a.ts).slice(0,12);
   el.innerHTML=`${intPanel()}
+  ${apBlock()}
   <div class="blk"><div class="blk-h"><h3>Pendientes de revisión</h3><span class="s">Interpretaciones por debajo del umbral · más reciente primero</span></div>
    <div class="tw"><table class="tbl-wide"><thead><tr><th>Fecha</th><th>Decisión</th><th>Línea</th><th>Interpretación</th><th>Certeza</th><th>Por qué</th><th>Corregir</th><th></th></tr></thead><tbody>
-   ${rv.map(a=>{const inb=INBOX.find(x=>x.id===a.pend.inb),r=inb&&inb.res.find(x=>x.id===a.pend.line);const opts=inb&&(inb.con==='usuario'||inb.con==='comprador')?ACC_SOL:ACC_PROV;
-     return `<tr><td class="code">${fdt(a.ts)}</td><td class="code">${a.id}</td><td>${lnk(a.pend.line)}<div class="sub">${inb?esc(inb.con==='usuario'?'Solicitante':inb.con==='logistica'?'Logística':P(inb.prov).nom):''}</div></td>
+   ${rv.map(a=>{const inb=INBOX.find(x=>x.id===a.pend.inb),r=inb&&(inb.res.find(x=>x.audit===a.id)||inb.res.find(x=>x.id===a.pend.line));const opts=inb&&(inb.con==='usuario'||inb.con==='comprador')?ACC_SOL:ACC_PROV;
+     return `<tr><td class="code">${fdt(a.ts)}</td><td class="code">${a.id}</td><td>${lnk(a.pend.line)}<div class="sub">${inb?esc(inb.con==='usuario'?'Solicitante':inb.con==='logistica'?'Logística':inb.con==='comprador'?'Comprador':P(inb.prov).nom):''}</div></td>
      <td><b>${esc(r?r.label:a.accion)}</b>${inb?`<div class="sub">«${esc(inb.text.slice(0,110))}${inb.text.length>110?'…':''}»</div>`:''}</td><td>${certBar(a.certeza,a.umbral)}</td><td class="sub" style="max-width:260px">${esc(a.razon)}</td>
-     <td><select data-rvacc="${a.id}" aria-label="Acción corregida">${opts.map(x=>`<option value="${x}"${r&&r.accion===x?' selected':''}>${ACC_L[x]}</option>`).join('')}</select></td>
+     <td><select data-rvacc="${a.id}" aria-label="Acción corregida">${opts.map(x=>`<option value="${x}"${rvSel(a,r)===x?' selected':''}>${ACC_L[x]}</option>`).join('')}</select>${opts===ACC_PROV?rvFields(a,r):''}</td>
      <td><div class="row" style="flex-wrap:nowrap"><button class="go sm hu" data-rvok="${a.id}">Aplicar</button><button class="go sm" data-rvno="${a.id}">Descartar</button></div></td></tr>`}).join('')||'<tr><td colspan="8" class="empty">No hay interpretaciones esperando revisión.</td></tr>'}
    </tbody></table></div></div>
   <div class="blk"><div class="blk-h"><h3>Respuestas recibidas</h3><span class="s">${ib.length} mensajes · más reciente primero</span></div>
@@ -1695,10 +1727,11 @@ function rBandeja(el){
    </tbody></table></div></div>`;
   $('#inbNow').onclick=()=>checkInbox(true);
 }
-const mailPill=c=>{const s=c.mail&&c.mail.estado;return s==='enviado'?`<span class="pill p-ok">Enviado</span>`:s==='historico'?'<span class="pill p-mu">Histórico</span>':s==='error'?'<span class="pill p-er">Error</span>':s==='pendiente'?'<span class="pill p-wn">Pendiente</span>':'<span class="pill p-ag">Enviando…</span>'};
+const mailPill=c=>{const s=c.mail&&c.mail.estado;return s==='enviado'?`<span class="pill p-ok">Enviado</span>`:s==='historico'?'<span class="pill p-mu">Histórico</span>':s==='error'?'<span class="pill p-er">Error</span>':s==='pendiente'?'<span class="pill p-wn">Pendiente</span>':s==='aprobacion'?'<span class="pill p-hu">Espera aprobación</span>':s==='descartado'?'<span class="pill p-mu">Descartado</span>':s==='simulado'?'<span class="pill p-mu">Simulado</span>':'<span class="pill p-ag">Enviando…</span>'};
 document.addEventListener('click',e=>{
   const ok=e.target.closest('[data-rvok]'),no=e.target.closest('[data-rvno]'),rs=e.target.closest('[data-resend]');
-  if(ok){const s=document.querySelector(`[data-rvacc="${ok.dataset.rvok}"]`);resolveReview(ok.dataset.rvok,true,s&&s.value);toast('Interpretación aplicada');renderAll();return}
+  const apk=e.target.closest('[data-apok]'),apn=e.target.closest('[data-apno]');if(apk||apn){const c=getC((apk||apn).dataset.apok||(apk||apn).dataset.apno);if(!c||!c.mail||c.mail.estado!=='aprobacion')return;if(apk){c.mail.estado='en cola';c.entrega='En cola';audit({actor:'humano',who:perfil(),accion:'Aprobó el envío de '+c.id,lineas:c.lineas,resultado:'Aprobada',com:c.id});sendMail(c,true)}else{c.mail.estado='descartado';c.entrega='Descartado';audit({actor:'humano',who:perfil(),accion:'Descartó el envío de '+c.id,lineas:c.lineas,resultado:'Descartada',com:c.id})}save();renderAll();return}
+  if(ok){const id=ok.dataset.rvok,s=document.querySelector(`[data-rvacc="${id}"]`),acc=s&&s.value,x=rvExtra(id,acc);if(x===null)return;resolveReview(id,true,acc,x);delete RVD[id];toast('Interpretación aplicada');renderAll();return}
   if(no){resolveReview(no.dataset.rvno,false);toast('Interpretación descartada');renderAll();return}
   if(rs){const c=getC(rs.dataset.resend);if(c)sendMail(c,true);return}
 });
@@ -1796,7 +1829,7 @@ function consultarSolicitante(Ls,o){
   o=o||{};const out=[];
   Object.values(groupBy(uniqL(Ls).filter(L=>L.cambio),L=>L.solic.n)).forEach(ls=>{
     const s=ls[0].solic,mat=ls.some(L=>L.cambio.tipo==='material'||(hasOps(L)&&L.cambio.opciones.some(o=>o.tipo==='material')));
-    const c=comm({ts:o.ts,quien:o.quien||'agente',autor:o.autor,ag:'solicitante',dir:'out',con:'usuario',prov:ls[0].prov,contacto:ctoSol(ls[0]),canal:'Mail',
+    const c=comm({ts:o.ts,sim:o.sim,quien:o.quien||'agente',autor:o.autor,ag:'solicitante',dir:'out',con:'usuario',prov:ls[0].prov,contacto:ctoSol(ls[0]),canal:'Mail',
       asunto:`Cambio a validar en tu pedido · ${ls.length>1?ls.length+' líneas':'SOLPED '+ls[0].solped}`,
       txt:o.txt||`Hola ${first(s.n)},\n\nEl proveedor propone ${ls.length>1?'cambios':'un cambio'} sobre material que pediste:\n${ls.map(L=>`• SOLPED ${L.solped} → ${L.tipo} ${L.oc}/${L.pos} (${P(L.prov).nom})\n  Hoy: ${MAT[L.mat].c} ${MAT[L.mat].d} · ${num(L.cant)} ${MAT[L.mat].um} · entrega ${fd(dOff(L.off))}\n${propTxt(L)}`).join('\n')}\n\n${mat?'Si elegís un material distinto, necesitamos tu validación técnica.\n':''}${askTxt(ls)} y, si querés, un comentario. Si tenés una pregunta para el proveedor, escribila y se la hacemos llegar.\n\nRegla: el cambio se acepta solo si lo aprueban vos y Compras.`,
       lineas:ls,razon:'El cambio afecta fecha, cantidad o material de lo que pidió el solicitante.'});
@@ -1816,6 +1849,7 @@ function applyDecision(rol,L,r,cid){
   if(est==='consulta'){preguntarProveedor(L,rol,r.comentario||'',r.ts);return}
   resolverCambio(L,{ts:r.ts,ultimo:rol});
 }
+function pendRev(L,con){return AUDIT.some(a=>a.pend&&!a.pend.done&&a.pend.line===L.id&&(INBOX.find(x=>x.id===a.pend.inb)||{}).con===con)}
 function resolverCambio(L,o){
   o=o||{};if(!L.cambio)return;
   const ns=needSol(L),s=L.consulta&&L.consulta.estado,cp=L.compDec&&L.compDec.estado;
@@ -1836,10 +1870,10 @@ function resolverCambio(L,o){
   }
   if(!o.ultimo)return;
   const faltaComp=cp!=='aprobada',faltaSol=ns&&s!=='aprobada';
-  if(faltaComp&&o.ultimo==='sol'&&!(L.compDec&&L.compDec.falta&&L.compDec.estado==='pendiente')){const c=comm({ts:o.ts,quien:'agente',ag:'escala',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`Falta tu decisión · ${L.oc}/${L.pos}`,
+  if(faltaComp&&o.ultimo==='sol'&&!pendRev(L,'comprador')&&!(L.compDec&&L.compDec.falta&&L.compDec.estado==='pendiente')){const c=comm({ts:o.ts,quien:'agente',ag:'escala',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`Falta tu decisión · ${L.oc}/${L.pos}`,
       txt:`Hola ${first(L.compr)},\n\nEl solicitante ${L.solic.n} ya aprobó este cambio${L.consulta.comentario?` («${L.consulta.comentario.slice(0,160)}»)`:''}:\n${cambioLn(L)}\n\nFalta tu decisión. ${askTxt([L])}.`,lineas:[L],razon:'Una de las dos partes ya aprobó: se pide la decisión pendiente.'});
     L.compDec=Object.assign(L.compDec||{},{estado:'pendiente',com:c.id,ts:c.ts,rec:0,seed:SEEDING,falta:true})}
-  if(faltaSol&&o.ultimo==='comp'&&!(L.consulta&&L.consulta.falta&&L.consulta.estado==='pendiente')){const c=comm({ts:o.ts,quien:'agente',ag:'solicitante',dir:'out',con:'usuario',prov:L.prov,contacto:ctoSol(L),canal:'Mail',asunto:`Falta tu validación · SOLPED ${L.solped}`,
+  if(faltaSol&&o.ultimo==='comp'&&!pendRev(L,'usuario')&&!(L.consulta&&L.consulta.falta&&L.consulta.estado==='pendiente')){const c=comm({ts:o.ts,quien:'agente',ag:'solicitante',dir:'out',con:'usuario',prov:L.prov,contacto:ctoSol(L),canal:'Mail',asunto:`Falta tu validación · SOLPED ${L.solped}`,
       txt:`Hola ${first(L.solic.n)},\n\nCompras ya aprobó este cambio sobre lo que pediste:\n${cambioLn(L)}\n\nFalta tu validación. ${askTxt([L])}.`,lineas:[L],razon:'Una de las dos partes ya aprobó: se pide la decisión pendiente.'});
     L.consulta=Object.assign(L.consulta||{campo:L.cambio.campo},{estado:'pendiente',com:c.id,ts:c.ts,rec:0,seed:SEEDING,falta:true})}
 }
@@ -1849,7 +1883,7 @@ function aceptarCambio(L,o){
   ev(L,hum?`${perfil()} acepta el cambio en ${cb.campo} por intervención manual: ${cb.a}.`:`Cambio aceptado: aprobaron Compras${needSol(L)?' y el solicitante':''}. ${cb.campo}: ${cb.a}.`,hum?{quien:'humano',who:perfil()}:{quien:'agente',ag:'escala',ts:o.ts,razon:'Regla de decisión: todas las partes requeridas aprobaron.'});
   if(cb.tipo==='material'&&cb.mat!=null){L.matPrev=L.mat;L.mat=cb.mat;ev(L,`Material actualizado en la línea: ${cb.de} → ${cb.a}. Requiere modificar la posición de la OC en el ERP.`,{quien:'sistema',ts:o.ts})}
   if(cb.cant)L.cant=cb.cant;if(cb.dias)L.off+=cb.dias;if(cb.precio)L.precio=cb.precio;
-  if(cb.parcial){const rest=L.cant-cb.parcial;L.cant=cb.parcial;pushLine({oc:L.oc,pos:L.pos+1,tipo:L.tipo,prov:L.prov,mat:L.mat,cant:rest,off:L.off+15,origen:'Cambio aceptado',solped:L.solped})}
+  if(cb.parcial){const rest=L.cant-cb.parcial;L.cant=cb.parcial;pushLine({oc:L.oc,pos:L.pos+1,tipo:L.tipo,prov:L.prov,mat:L.mat,cant:rest,off:cb.restoOff!=null?cb.restoOff:L.off+15,origen:'Cambio aceptado',solped:L.solped})}
   comm({ts:o.ts,quien:'agente',ag:'escala',dir:'out',con:'proveedor',prov:L.prov,contacto:c,canal:'Mail',asunto:`Cambio aceptado · ${L.oc}/${L.pos}`,txt:`Hola ${first(c.n)},\n\nPor la ${L.oc}/${L.pos} aceptamos la nueva condición:\n• ${cb.campo}: ${cb.a}\n\nQuedamos a la espera del material en esas condiciones.`,lineas:[L],razon:'Se comunica la decisión al proveedor.'});
   if(L.consulta)comm({ts:o.ts,quien:'agente',ag:'solicitante',dir:'out',con:'usuario',prov:L.prov,contacto:ctoSol(L),canal:'Mail',asunto:`Cambio confirmado · ${L.oc}/${L.pos}`,txt:`Hola ${first(L.solic.n)},\n\nSe aceptó el cambio en la ${L.oc}/${L.pos} (SOLPED ${L.solped}):\n• ${cb.campo}: ${cb.de} → ${cb.a}\n\nNo hace falta que hagas nada. Te avisamos cuando esté listo para retiro.`,lineas:[L],razon:'Cierre del circuito con el solicitante.'});
   if(L.compDec)comm({ts:o.ts,quien:'agente',ag:'escala',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`Cambio aceptado · ${L.oc}/${L.pos}`,txt:`Hola ${first(L.compr)},\n\nSe aceptó el cambio en la ${L.oc}/${L.pos}:\n• ${cb.campo}: ${cb.de} → ${cb.a}\n${cb.tipo==='material'?'\nAcción pendiente en el ERP: modificar el material de la posición de la OC.\n':cb.precio||cb.cant||cb.parcial?'\nAcción pendiente en el ERP: actualizar la posición de la OC.\n':''}\nYa se le avisó al proveedor${L.consulta?' y al solicitante':''}.`,lineas:[L],razon:'Cierre del circuito con Compras.'});
@@ -1935,7 +1969,7 @@ function checkDecisiones(){
     if(h>=CFG.td[0]&&(d.rec||0)<1){d.rec=1;n++;const c=comm({quien:'agente',ag:'control',dir:'out',con:'usuario',prov:L.prov,contacto:ctoSol(L),canal:'Mail',asunto:`Recordatorio: confirmá si avanzamos · SOLPED ${L.solped}`,txt:`Hola ${first(L.solic.n)},\n\nSeguimos esperando tu confirmación sobre:\n${difLn(L)}\n\nRespondé este mail con APRUEBO para avanzar o RECHAZO para que Compras lo revise.`,lineas:[L],razon:`Sin respuesta en ${CFG.td[0]} h.`});d.com=c.id}
     if(h>=CFG.td[1]&&(d.rec||0)<2){d.rec=2;n++;comm({quien:'agente',ag:'control',dir:'out',con:'comprador',prov:L.prov,contacto:{n:L.compr},canal:'Mail interno',asunto:`Línea retenida sin respuesta del solicitante · ${L.oc}/${L.pos}`,txt:`Hola ${first(L.compr)},\n\nEl solicitante ${L.solic.n} no respondió en ${CFG.td[1]} h si avanzamos con lo comprado:\n${difLn(L)}\nEntrega pactada: ${fd(dOff(L.off))}.\n\nLa línea sigue retenida. Contactalo o liberala desde la plataforma.`,lineas:[L],razon:`Sin respuesta del solicitante en ${CFG.td[1]} h.`})}
   });
-  LINES.filter(L=>L.cambio).forEach(L=>{
+  LINES.filter(L=>L.cambio&&!L.scn).forEach(L=>{
     [['compDec','comp'],['consulta','sol']].forEach(([k,rol])=>{
       const d=L[k];if(!d||d.estado!=='pendiente'||d.seed||d.cerrada)return;if(rol==='sol'&&!needSol(L))return;
       const h=(now-new Date(d.ts))/3600e3;
