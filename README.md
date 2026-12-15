@@ -12,7 +12,7 @@ Plataforma de activación (expediting) de líneas de OC y posiciones de contrato
 | Variable | Para qué | Ejemplo |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | Agente de interpretación. Sin ella se usan reglas locales | `sk-ant-…` |
-| `ANTHROPIC_MODEL` | Modelo de Claude (opcional) | `claude-sonnet-4-5` |
+| `ANTHROPIC_MODEL` | Modelo de Claude (opcional) | `claude-sonnet-5-5` |
 | `APP_PASSWORD` | Clave del login | — |
 | `APP_USER` | Usuario del login | `demo` |
 | `AUTH_SECRET` | Firma de la sesión. Cadena aleatoria larga | `openssl rand -hex 32` |
